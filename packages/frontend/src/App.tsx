@@ -200,7 +200,7 @@ function App() {
           )}
         </>
       }
-      mascot={<MascotCharacter />}
+      mascot={(!selectedCastle || isWide) ? <MascotCharacter /> : undefined}
     />
   );
 }

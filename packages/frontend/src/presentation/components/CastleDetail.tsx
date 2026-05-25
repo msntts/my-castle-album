@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Castle } from '../../domain/castle/Castle';
 import type { CastleRepository } from '../../domain/castle/CastleRepository';
 import type { ImageStorage } from '../../domain/photo/ImageStorage';
@@ -27,12 +27,57 @@ export function CastleDetail({
   inSidebar = false,
 }: CastleDetailProps) {
   const [isMobile, setIsMobile] = useState(() => window.innerWidth <= 600);
+  const [sheetHeightDvh, setSheetHeightDvh] = useState(60);
+  const [isDragging, setIsDragging] = useState(false);
+  const dragState = useRef<{ startY: number; startHeight: number } | null>(null);
 
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 600px)');
     const handler = (e: MediaQueryListEvent) => setIsMobile(e.matches);
     mq.addEventListener('change', handler);
     return () => mq.removeEventListener('change', handler);
+  }, []);
+
+  function handleDragStart(clientY: number) {
+    dragState.current = { startY: clientY, startHeight: sheetHeightDvh };
+    setIsDragging(true);
+  }
+
+  useEffect(() => {
+    function onMouseMove(e: MouseEvent) {
+      if (!dragState.current) return;
+      const deltaPx = dragState.current.startY - e.clientY;
+      const next = Math.max(30, Math.min(100, dragState.current.startHeight + (deltaPx / window.innerHeight) * 100));
+      setSheetHeightDvh(next);
+    }
+    function onMouseUp() {
+      if (!dragState.current) return;
+      dragState.current = null;
+      setIsDragging(false);
+      setSheetHeightDvh((h) => (h > 80 ? 100 : 60));
+    }
+    function onTouchMove(e: TouchEvent) {
+      if (!dragState.current) return;
+      const deltaPx = dragState.current.startY - e.touches[0].clientY;
+      const next = Math.max(30, Math.min(100, dragState.current.startHeight + (deltaPx / window.innerHeight) * 100));
+      setSheetHeightDvh(next);
+    }
+    function onTouchEnd() {
+      if (!dragState.current) return;
+      dragState.current = null;
+      setIsDragging(false);
+      setSheetHeightDvh((h) => (h > 80 ? 100 : 60));
+    }
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+    window.addEventListener('touchmove', onTouchMove, { passive: true });
+    window.addEventListener('touchend', onTouchEnd);
+    return () => {
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+      window.removeEventListener('touchmove', onTouchMove);
+      window.removeEventListener('touchend', onTouchEnd);
+    };
   }, []);
 
   function handleDelete() {
@@ -69,10 +114,11 @@ export function CastleDetail({
     zIndex: 2000,
     background: 'white',
     padding: '0 16px 16px',
-    borderRadius: '12px 12px 0 0',
+    borderRadius: sheetHeightDvh >= 100 ? '0' : '12px 12px 0 0',
     boxShadow: '0 -2px 12px rgba(0,0,0,0.2)',
     overflowY: 'auto',
-    maxHeight: '60dvh',
+    height: `${sheetHeightDvh}dvh`,
+    transition: isDragging ? 'none' : 'height 0.25s ease, border-radius 0.25s ease',
   };
 
   const style = inSidebar ? sidebarStyle : isMobile ? mobileStyle : desktopStyle;
@@ -80,7 +126,11 @@ export function CastleDetail({
   return (
     <div style={style}>
       {!inSidebar && isMobile && (
-        <div style={{ display: 'flex', justifyContent: 'center', padding: '10px 0 6px' }}>
+        <div
+          onMouseDown={(e) => handleDragStart(e.clientY)}
+          onTouchStart={(e) => handleDragStart(e.touches[0].clientY)}
+          style={{ display: 'flex', justifyContent: 'center', padding: '10px 0 6px', cursor: 'ns-resize', touchAction: 'none' }}
+        >
           <div style={{ width: '40px', height: '4px', borderRadius: '2px', background: '#ccc' }} />
         </div>
       )}

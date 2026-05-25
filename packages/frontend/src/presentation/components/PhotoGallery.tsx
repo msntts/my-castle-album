@@ -271,8 +271,8 @@ export function PhotoGallery({
             alt=""
             onClick={(e) => e.stopPropagation()}
             style={{
-              maxWidth: '90vw',
-              maxHeight: '80vh',
+              maxWidth: '90dvw',
+              maxHeight: '80dvh',
               objectFit: 'contain',
               borderRadius: '4px',
               transform: `scale(${zoom})`,
