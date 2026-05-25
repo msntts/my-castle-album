@@ -59,7 +59,7 @@
 - [x] 13-2. ズームレベル連動ピンサイズ
   - `CastlePin.tsx`: `useMap()` + `map.on('zoom')` でズーム追跡し、ズームに応じた `L.icon` を `<Marker>` に渡す
   - ズーム≤6: 12×20px / ズーム≤8: 18×30px / ズーム9+: 25×41px（デフォルト）
-- [ ] 13-3. レスポンシブレイアウト・地図幅制約
+- [x] 13-3. レスポンシブレイアウト・地図幅制約
   - `AppLayout.module.css`: `.layout` に `max-width: 960px; margin: 0 auto; box-shadow` を追加
   - `index.css`: `body` に背景色を追加（マップ外エリアの余白）
   - モバイル（≤600px）: `max-width: 100%`、`box-shadow: none`
