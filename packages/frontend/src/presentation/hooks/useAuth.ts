@@ -20,8 +20,9 @@ export function useAuth() {
 
   // セッション復元（getSession は非同期のため useEffect で処理）
   useEffect(() => {
-    if (import.meta.env.VITE_USE_AWS !== 'true') return;
-    const user = getUserPool().getCurrentUser();
+    const pool = getUserPool();
+    if (!pool) return;
+    const user = pool.getCurrentUser();
     if (!user) return;
     user.getSession((err: Error | null, session: CognitoUserSession | null) => {
       if (!err && session?.isValid()) {
@@ -100,7 +101,7 @@ export function useAuth() {
   }, []);
 
   const logout = useCallback(() => {
-    const user = getUserPool().getCurrentUser();
+    const user = getUserPool()?.getCurrentUser();
     if (user) {
       // globalSignOut でサーバー側のトークンも失効させる
       user.globalSignOut({

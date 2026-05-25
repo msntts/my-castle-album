@@ -1,12 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Castle } from './domain/castle/Castle';
-import type { CastleRepository } from './domain/castle/CastleRepository';
-import type { ImageStorage } from './domain/photo/ImageStorage';
-import { AwsCastleRepository } from './infrastructure/aws/AwsCastleRepository';
-import { AwsImageStorage } from './infrastructure/aws/AwsImageStorage';
-import { LocalStorageCastleRepository } from './infrastructure/localStorage/LocalStorageCastleRepository';
-import { LocalStorageImageStorage } from './infrastructure/localStorage/LocalStorageImageStorage';
-import { seedIfEmpty } from './infrastructure/localStorage/seedData';
+import { createBackend } from './infrastructure/backend';
 import { AddCastleForm } from './presentation/components/AddCastleForm';
 import { AppLayout } from './presentation/components/AppLayout';
 import { CastleDetail } from './presentation/components/CastleDetail';
@@ -16,46 +10,34 @@ import { LoginModal } from './presentation/components/LoginModal';
 import { MascotCharacter } from './presentation/components/MascotCharacter';
 import { useAuth } from './presentation/hooks/useAuth';
 
-const USE_AWS = import.meta.env.VITE_USE_AWS === 'true';
-
 function App() {
   const { isAuthenticated, error: authError, login, completeMfa, logout, getAccessToken } = useAuth();
+  const backend = useMemo(() => createBackend(getAccessToken), [getAccessToken]);
+
   const [castles, setCastles] = useState<Castle[]>([]);
   const [selectedCastle, setSelectedCastle] = useState<Castle | null>(null);
   const [isLoadingCastle, setIsLoadingCastle] = useState(false);
   const [isAdminMode, setIsAdminMode] = useState(false);
   const [showLogin, setShowLogin] = useState(false);
 
-  const repository: CastleRepository = useMemo(
-    () => USE_AWS ? new AwsCastleRepository(getAccessToken) : new LocalStorageCastleRepository(),
-    [getAccessToken],
-  );
-
-  const imageStorage: ImageStorage = useMemo(() => {
-    if (!selectedCastle || !USE_AWS) return new LocalStorageImageStorage();
-    return new AwsImageStorage(selectedCastle.castleId, getAccessToken);
-  }, [selectedCastle, getAccessToken]);
-
-  const localPinImageStorage: ImageStorage = useMemo(() => new LocalStorageImageStorage(), []);
-  const awsPinStorageMap = useRef<Map<string, AwsImageStorage>>(new Map());
-  const getPinImageStorage = useCallback((castleId: string): ImageStorage => {
-    if (!USE_AWS) return localPinImageStorage;
-    if (!awsPinStorageMap.current.has(castleId)) {
-      awsPinStorageMap.current.set(castleId, new AwsImageStorage(castleId, getAccessToken));
-    }
-    return awsPinStorageMap.current.get(castleId)!;
-  }, [getAccessToken, localPinImageStorage]);
-
   useEffect(() => {
     const load = async () => {
-      if (!USE_AWS) await seedIfEmpty();
-      const all = await repository.findAll();
-      setCastles(all);
+      await backend.initialize();
+      setCastles(await backend.repository.findAll());
     };
     load();
-  }, [repository]);
+  }, [backend]);
 
-  // AWS モードでログイン成功後に管理モードへ移行
+  const getPinImageStorage = useCallback(
+    (castleId: string) => backend.getImageStorage(castleId),
+    [backend],
+  );
+
+  const imageStorage = useMemo(
+    () => backend.getImageStorage(selectedCastle?.castleId ?? ''),
+    [backend, selectedCastle?.castleId],
+  );
+
   async function handleLogin(email: string, password: string) {
     const result = await login(email, password);
     if (!result.mfaRequired) {
@@ -72,14 +54,9 @@ function App() {
   }
 
   async function handleCastleSelect(castle: Castle) {
-    if (!USE_AWS) {
-      setSelectedCastle(castle);
-      return;
-    }
     setIsLoadingCastle(true);
     try {
-      const detail = await repository.findById(castle.castleId);
-      setSelectedCastle(detail ?? castle);
+      setSelectedCastle(await backend.loadCastleDetail(castle));
     } finally {
       setIsLoadingCastle(false);
     }
@@ -87,10 +64,10 @@ function App() {
 
   function handleAdminToggle() {
     if (isAdminMode) {
-      if (USE_AWS) logout();
+      if (backend.requiresAuth) logout();
       setIsAdminMode(false);
     } else {
-      if (USE_AWS && !isAuthenticated) {
+      if (backend.requiresAuth && !isAuthenticated) {
         setShowLogin(true);
       } else {
         setIsAdminMode(true);
@@ -114,7 +91,7 @@ function App() {
                   ...castle,
                   location: { latitude: lat, longitude: lng },
                 };
-                await repository.save(updated);
+                await backend.repository.save(updated);
                 setCastles((prev) =>
                   prev.map((c) => (c.castleId === castle.castleId ? updated : c))
                 );
@@ -144,14 +121,16 @@ function App() {
               color: 'white',
             }}
           >
-            {isAdminMode ? (USE_AWS ? 'ログアウト' : '管理モード中') : '管理モードへ'}
+            {isAdminMode
+              ? backend.requiresAuth ? 'ログアウト' : '管理モード中'
+              : '管理モードへ'}
           </button>
 
           {isAdminMode && (
             <AddCastleForm
               onAdd={async (castleWithoutPhotos) => {
                 const castle: Castle = { ...castleWithoutPhotos, photos: [] };
-                await repository.save(castle);
+                await backend.repository.save(castle);
                 setCastles((prev) => [...prev, castle]);
               }}
             />
@@ -187,12 +166,12 @@ function App() {
                 setSelectedCastle(updated);
               }}
               onDelete={async () => {
-                await repository.delete(selectedCastle.castleId);
+                await backend.repository.delete(selectedCastle.castleId);
                 setCastles((prev) => prev.filter((c) => c.castleId !== selectedCastle.castleId));
                 setSelectedCastle(null);
               }}
               imageStorage={imageStorage}
-              castleRepository={repository}
+              castleRepository={backend.repository}
             />
           )}
 
