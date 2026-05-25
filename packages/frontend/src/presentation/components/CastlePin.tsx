@@ -1,7 +1,7 @@
 import L from 'leaflet';
 import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png';
 import markerIcon from 'leaflet/dist/images/marker-icon.png';
-import markerShadow from 'leaflet/dist/images/marker-shadow.png';
+
 import { useEffect, useMemo, useState } from 'react';
 import { Marker, Tooltip, useMap } from 'react-leaflet';
 import type { Castle } from '../../domain/castle/Castle';
@@ -16,11 +16,9 @@ function iconForZoom(zoom: number): L.Icon {
   return L.icon({
     iconUrl: markerIcon,
     iconRetinaUrl: markerIcon2x,
-    shadowUrl: markerShadow,
     iconSize: [w, h],
     iconAnchor: [w / 2, h],
     popupAnchor: [1, -Math.round(h * 0.7)],
-    shadowSize: [41, 41],
   });
 }
 
@@ -30,7 +28,7 @@ delete (L.Icon.Default.prototype as any)._getIconUrl;
 L.Icon.Default.mergeOptions({
   iconUrl: markerIcon,
   iconRetinaUrl: markerIcon2x,
-  shadowUrl: markerShadow,
+  shadowUrl: '',
 });
 
 interface CastlePinProps {
