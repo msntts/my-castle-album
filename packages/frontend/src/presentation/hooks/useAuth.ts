@@ -20,6 +20,7 @@ export function useAuth() {
 
   // セッション復元（getSession は非同期のため useEffect で処理）
   useEffect(() => {
+    if (import.meta.env.VITE_USE_AWS !== 'true') return;
     const user = getUserPool().getCurrentUser();
     if (!user) return;
     user.getSession((err: Error | null, session: CognitoUserSession | null) => {
