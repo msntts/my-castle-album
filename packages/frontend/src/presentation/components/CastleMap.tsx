@@ -2,8 +2,8 @@ import 'leaflet/dist/leaflet.css';
 import type { LatLngBoundsExpression } from 'leaflet';
 import { MapContainer, TileLayer, ZoomControl } from 'react-leaflet';
 
-// 日本の中心付近（長野県あたり）を初期表示
-const JAPAN_CENTER: [number, number] = [36.5, 137.5];
+// 日本の中心付近（京都北部〜福井あたり）を初期表示
+const JAPAN_CENTER: [number, number] = [35.5, 135.5];
 const JAPAN_ZOOM = 5;
 
 // 日本の境界（沖縄〜北海道）
