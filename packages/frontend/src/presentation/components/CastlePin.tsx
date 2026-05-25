@@ -2,11 +2,27 @@ import L from 'leaflet';
 import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png';
 import markerIcon from 'leaflet/dist/images/marker-icon.png';
 import markerShadow from 'leaflet/dist/images/marker-shadow.png';
-import { useEffect, useState } from 'react';
-import { Marker, Tooltip } from 'react-leaflet';
+import { useEffect, useMemo, useState } from 'react';
+import { Marker, Tooltip, useMap } from 'react-leaflet';
 import type { Castle } from '../../domain/castle/Castle';
 import type { ImageStorage } from '../../domain/photo/ImageStorage';
 import { CastlePinHoverCard } from './CastlePinHoverCard';
+
+function iconForZoom(zoom: number): L.Icon {
+  let w: number, h: number;
+  if (zoom <= 6) { w = 12; h = 20; }
+  else if (zoom <= 8) { w = 18; h = 30; }
+  else { w = 25; h = 41; }
+  return L.icon({
+    iconUrl: markerIcon,
+    iconRetinaUrl: markerIcon2x,
+    shadowUrl: markerShadow,
+    iconSize: [w, h],
+    iconAnchor: [w / 2, h],
+    popupAnchor: [1, -Math.round(h * 0.7)],
+    shadowSize: [41, 41],
+  });
+}
 
 // Vite でビルドすると Leaflet の内部パス解決が壊れるため、_getIconUrl を削除してから上書き
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -26,6 +42,16 @@ interface CastlePinProps {
 }
 
 export function CastlePin({ castle, onClick, imageStorage, draggable, onPositionChange }: CastlePinProps) {
+  const map = useMap();
+  const [zoom, setZoom] = useState(() => map.getZoom());
+  const icon = useMemo(() => iconForZoom(zoom), [zoom]);
+
+  useEffect(() => {
+    const handler = () => setZoom(map.getZoom());
+    map.on('zoom', handler);
+    return () => { map.off('zoom', handler); };
+  }, [map]);
+
   const [thumbnailUrl, setThumbnailUrl] = useState<string | undefined>();
 
   useEffect(() => {
@@ -47,6 +73,7 @@ export function CastlePin({ castle, onClick, imageStorage, draggable, onPosition
   return (
     <Marker
       position={position}
+      icon={icon}
       draggable={draggable}
       eventHandlers={{
         click: () => onClick?.(castle),
