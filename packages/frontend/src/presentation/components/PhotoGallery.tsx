@@ -31,6 +31,10 @@ export function PhotoGallery({
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [zoom, setZoom] = useState(1);
   const [brightness, setBrightness] = useState(100);
+  const [panX, setPanX] = useState(0);
+  const [panY, setPanY] = useState(0);
+  const [isPanning, setIsPanning] = useState(false);
+  const panDrag = useRef<{ startX: number; startY: number; originX: number; originY: number } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -124,17 +128,51 @@ export function PhotoGallery({
     onPhotosChanged(updatedPhotos);
   }
 
-  function moveLightbox(delta: number) {
-    setLightboxIndex((i) => i === null ? null : (i + delta + photos.length) % photos.length);
+  function resetLightboxControls() {
     setZoom(1);
     setBrightness(100);
+    setPanX(0);
+    setPanY(0);
+  }
+
+  function moveLightbox(delta: number) {
+    setLightboxIndex((i) => i === null ? null : (i + delta + photos.length) % photos.length);
+    resetLightboxControls();
   }
 
   function closeLightbox() {
     setLightboxIndex(null);
-    setZoom(1);
-    setBrightness(100);
+    resetLightboxControls();
   }
+
+  useEffect(() => {
+    if (zoom <= 1) { setPanX(0); setPanY(0); }
+  }, [zoom]);
+
+  useEffect(() => {
+    if (lightboxIndex === null) return;
+    function onMove(clientX: number, clientY: number) {
+      if (!panDrag.current) return;
+      setPanX(panDrag.current.originX + (clientX - panDrag.current.startX));
+      setPanY(panDrag.current.originY + (clientY - panDrag.current.startY));
+    }
+    function onEnd() {
+      panDrag.current = null;
+      setIsPanning(false);
+    }
+    function onMouseMove(e: MouseEvent) { onMove(e.clientX, e.clientY); }
+    function onTouchMove(e: TouchEvent) { onMove(e.touches[0].clientX, e.touches[0].clientY); }
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onEnd);
+    window.addEventListener('touchmove', onTouchMove, { passive: true });
+    window.addEventListener('touchend', onEnd);
+    return () => {
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onEnd);
+      window.removeEventListener('touchmove', onTouchMove);
+      window.removeEventListener('touchend', onEnd);
+    };
+  }, [lightboxIndex]);
 
   return (
     <div>
@@ -269,15 +307,30 @@ export function PhotoGallery({
           <img
             src={urls[photos[lightboxIndex]?.photoId] ?? ''}
             alt=""
+            draggable={false}
             onClick={(e) => e.stopPropagation()}
+            onMouseDown={(e) => {
+              if (zoom <= 1) return;
+              e.preventDefault();
+              panDrag.current = { startX: e.clientX, startY: e.clientY, originX: panX, originY: panY };
+              setIsPanning(true);
+            }}
+            onTouchStart={(e) => {
+              if (zoom <= 1) return;
+              panDrag.current = { startX: e.touches[0].clientX, startY: e.touches[0].clientY, originX: panX, originY: panY };
+              setIsPanning(true);
+            }}
             style={{
               maxWidth: '90dvw',
               maxHeight: '80dvh',
               objectFit: 'contain',
               borderRadius: '4px',
-              transform: `scale(${zoom})`,
+              transform: `translate(${panX}px, ${panY}px) scale(${zoom})`,
               filter: `brightness(${brightness}%)`,
-              transition: 'transform 0.15s, filter 0.1s',
+              transition: isPanning ? 'filter 0.1s' : 'transform 0.15s, filter 0.1s',
+              cursor: zoom > 1 ? (isPanning ? 'grabbing' : 'grab') : 'default',
+              touchAction: 'none',
+              userSelect: 'none',
             }}
           />
 
