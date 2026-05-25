@@ -72,7 +72,7 @@
 
 方針: 案 B — 詳細パネルを広くして 3 列グリッドへ変更。モバイルはボトムシートに切り替え。
 
-- [ ] 14-1. デスクトップ: 詳細パネル幅拡張 + 3 列グリッド
+- [x] 14-1. デスクトップ: 詳細パネル幅拡張 + 3 列グリッド
   - `CastleDetail.tsx`: `maxWidth: 320px` → `maxWidth: 420px`、パネルをスクロール可能に（`overflowY: auto`、`maxHeight: calc(100dvh - 32px)`）
   - `PhotoGallery.tsx`: `gridTemplateColumns: 'repeat(4, 1fr)'` → `repeat(3, 1fr)`、`gap: 4px` → `6px`
   - サムネイル 1 枚: 約 65px → 約 120px

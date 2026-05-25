@@ -133,7 +133,7 @@ export function PhotoGallery({
       )}
 
       {photos.length > 0 && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '4px', marginBottom: isAdminMode ? '10px' : 0 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px', marginBottom: isAdminMode ? '10px' : 0 }}>
           {photos.map((photo, index) => (
             <div key={photo.photoId} style={{ position: 'relative' }}>
               <div

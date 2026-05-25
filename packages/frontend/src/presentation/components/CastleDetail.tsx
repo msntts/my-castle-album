@@ -40,7 +40,9 @@ export function CastleDetail({
         borderRadius: '8px',
         boxShadow: '0 2px 8px rgba(0,0,0,0.3)',
         minWidth: '260px',
-        maxWidth: '320px',
+        maxWidth: '420px',
+        overflowY: 'auto',
+        maxHeight: 'calc(100dvh - 32px)',
       }}
     >
       <button
