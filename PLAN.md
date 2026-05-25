@@ -52,6 +52,20 @@
 - クロスプラットフォーム：`.gitattributes` で LF 統一、npm scripts は `cross-env` 使用、パス区切り文字は `/` に統一
 - 地図：Google Maps を使わず Leaflet.js + OpenStreetMap を採用（APIキー・クレカ登録不要）。城検索は Nominatim（無料）
 
+## Phase 13: UI/UX改善（レスポンシブ・地図幅・ピンサイズ・ボタン位置）
+
+- [ ] 13-1. ズームコントロール位置変更でボタン重なり解消
+  - `CastleMap.tsx`: `zoomControl={false}` 追加、`<ZoomControl position="bottomleft" />` を追加
+- [ ] 13-2. ズームレベル連動ピンサイズ
+  - `CastlePin.tsx`: `useMap()` + `map.on('zoom')` でズーム追跡し、ズームに応じた `L.icon` を `<Marker>` に渡す
+  - ズーム≤6: 12×20px / ズーム≤8: 18×30px / ズーム9+: 25×41px（デフォルト）
+- [ ] 13-3. レスポンシブレイアウト・地図幅制約
+  - `AppLayout.module.css`: `.layout` に `max-width: 960px; margin: 0 auto; box-shadow` を追加
+  - `index.css`: `body` に背景色を追加（マップ外エリアの余白）
+  - モバイル（≤600px）: `max-width: 100%`、`box-shadow: none`
+
+---
+
 ## 完了済みフェーズ
 - Phase 1: プロジェクト基盤 `8057337..3ad56e1`
 - Phase 2: ドメインモデル `41158dc..207a691`

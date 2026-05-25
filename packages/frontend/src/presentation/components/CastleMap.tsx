@@ -1,6 +1,6 @@
 import 'leaflet/dist/leaflet.css';
 import type { LatLngBoundsExpression } from 'leaflet';
-import { MapContainer, TileLayer } from 'react-leaflet';
+import { MapContainer, TileLayer, ZoomControl } from 'react-leaflet';
 
 // 日本の中心付近（長野県あたり）を初期表示
 const JAPAN_CENTER: [number, number] = [36.5, 137.5];
@@ -24,12 +24,14 @@ export function CastleMap({ children }: CastleMapProps) {
       minZoom={5}
       maxBounds={JAPAN_BOUNDS}
       maxBoundsViscosity={1.0}
+      zoomControl={false}
       style={{ width: '100%', height: '100%' }}
     >
       <TileLayer
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
+      <ZoomControl position="bottomleft" />
       {children}
     </MapContainer>
   );
