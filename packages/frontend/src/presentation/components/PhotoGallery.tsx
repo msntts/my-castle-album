@@ -298,7 +298,7 @@ export function PhotoGallery({
           {/* 前へ */}
           <button
             onClick={(e) => { e.stopPropagation(); moveLightbox(-1); }}
-            style={{ position: 'absolute', left: 16, background: 'none', border: 'none', color: 'white', fontSize: '2rem', cursor: 'pointer', top: '50%', transform: 'translateY(-50%)' }}
+            style={{ position: 'absolute', left: 16, background: 'none', border: 'none', color: 'white', fontSize: '2rem', cursor: 'pointer', top: '50%', transform: 'translateY(-50%)', zIndex: 1 }}
           >
             ‹
           </button>
@@ -337,7 +337,7 @@ export function PhotoGallery({
           {/* 次へ */}
           <button
             onClick={(e) => { e.stopPropagation(); moveLightbox(1); }}
-            style={{ position: 'absolute', right: 16, background: 'none', border: 'none', color: 'white', fontSize: '2rem', cursor: 'pointer', top: '50%', transform: 'translateY(-50%)' }}
+            style={{ position: 'absolute', right: 16, background: 'none', border: 'none', color: 'white', fontSize: '2rem', cursor: 'pointer', top: '50%', transform: 'translateY(-50%)', zIndex: 1 }}
           >
             ›
           </button>
