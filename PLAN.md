@@ -77,7 +77,7 @@
   - `PhotoGallery.tsx`: `gridTemplateColumns: 'repeat(4, 1fr)'` → `repeat(3, 1fr)`、`gap: 4px` → `6px`
   - サムネイル 1 枚: 約 65px → 約 120px
 
-- [ ] 14-2. モバイル（≤600px）: ボトムシート化
+- [x] 14-2. モバイル（≤600px）: ボトムシート化
   - `CastleDetail.tsx`: 画面幅 600px 以下のとき `position: fixed; bottom: 0; left: 0; right: 0; top: auto` にして画面下部に表示
   - 高さ: `max-height: 60dvh`、スクロール可能
   - 上端を掴んで閉じられるよう上部に drag handle バーを表示

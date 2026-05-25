@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import type { Castle } from '../../domain/castle/Castle';
 import type { CastleRepository } from '../../domain/castle/CastleRepository';
 import type { ImageStorage } from '../../domain/photo/ImageStorage';
@@ -22,29 +23,58 @@ export function CastleDetail({
   imageStorage,
   castleRepository,
 }: CastleDetailProps) {
+  const [isMobile, setIsMobile] = useState(() => window.innerWidth <= 600);
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 600px)');
+    const handler = (e: MediaQueryListEvent) => setIsMobile(e.matches);
+    mq.addEventListener('change', handler);
+    return () => mq.removeEventListener('change', handler);
+  }, []);
+
   function handleDelete() {
     if (window.confirm(`「${castle.name}」を削除しますか？`)) {
       onDelete?.();
     }
   }
 
+  const desktopStyle: React.CSSProperties = {
+    position: 'absolute',
+    top: 16,
+    right: 16,
+    zIndex: 1000,
+    background: 'white',
+    padding: '16px',
+    borderRadius: '8px',
+    boxShadow: '0 2px 8px rgba(0,0,0,0.3)',
+    minWidth: '260px',
+    maxWidth: '420px',
+    overflowY: 'auto',
+    maxHeight: 'calc(100dvh - 32px)',
+  };
+
+  const mobileStyle: React.CSSProperties = {
+    position: 'fixed',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    top: 'auto',
+    zIndex: 1000,
+    background: 'white',
+    padding: '0 16px 16px',
+    borderRadius: '12px 12px 0 0',
+    boxShadow: '0 -2px 12px rgba(0,0,0,0.2)',
+    overflowY: 'auto',
+    maxHeight: '60dvh',
+  };
+
   return (
-    <div
-      style={{
-        position: 'absolute',
-        top: 16,
-        right: 16,
-        zIndex: 1000,
-        background: 'white',
-        padding: '16px',
-        borderRadius: '8px',
-        boxShadow: '0 2px 8px rgba(0,0,0,0.3)',
-        minWidth: '260px',
-        maxWidth: '420px',
-        overflowY: 'auto',
-        maxHeight: 'calc(100dvh - 32px)',
-      }}
-    >
+    <div style={isMobile ? mobileStyle : desktopStyle}>
+      {isMobile && (
+        <div style={{ display: 'flex', justifyContent: 'center', padding: '10px 0 6px' }}>
+          <div style={{ width: '40px', height: '4px', borderRadius: '2px', background: '#ccc' }} />
+        </div>
+      )}
       <button
         onClick={onClose}
         style={{ float: 'right', cursor: 'pointer', border: 'none', background: 'none', fontSize: '1rem' }}
