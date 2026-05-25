@@ -36,7 +36,9 @@
 
 ## 🔥 Hotfix（最優先）
 
-<!-- 動作確認中の不具合・緊急対応はここに積む -->
+- [ ] HF-1: CI/CD ビルドエラー修正（`useAuth.ts` 型エラー）
+  - `src/presentation/hooks/useAuth.ts:42`: `getUserPool()` の戻り値 `CognitoUserPool | null` を `CognitoUser` の `Pool`（非 null）に直接渡していた
+  - 修正: `pool` 変数に取り出して null チェック → null 時は `reject` してリターン
 
 ---
 
@@ -63,6 +65,25 @@
   - `AppLayout.module.css`: `.layout` に `max-width: 960px; margin: 0 auto; box-shadow` を追加
   - `index.css`: `body` に背景色を追加（マップ外エリアの余白）
   - モバイル（≤600px）: `max-width: 100%`、`box-shadow: none`
+
+---
+
+## Phase 14: 写真ギャラリー UX 改善（詳細パネル幅拡張・ボトムシート対応）
+
+方針: 案 B — 詳細パネルを広くして 3 列グリッドへ変更。モバイルはボトムシートに切り替え。
+
+- [ ] 14-1. デスクトップ: 詳細パネル幅拡張 + 3 列グリッド
+  - `CastleDetail.tsx`: `maxWidth: 320px` → `maxWidth: 420px`、パネルをスクロール可能に（`overflowY: auto`、`maxHeight: calc(100dvh - 32px)`）
+  - `PhotoGallery.tsx`: `gridTemplateColumns: 'repeat(4, 1fr)'` → `repeat(3, 1fr)`、`gap: 4px` → `6px`
+  - サムネイル 1 枚: 約 65px → 約 120px
+
+- [ ] 14-2. モバイル（≤600px）: ボトムシート化
+  - `CastleDetail.tsx`: 画面幅 600px 以下のとき `position: fixed; bottom: 0; left: 0; right: 0; top: auto` にして画面下部に表示
+  - 高さ: `max-height: 60dvh`、スクロール可能
+  - 上端を掴んで閉じられるよう上部に drag handle バーを表示
+  - 写真グリッドは 3 列を維持（モバイル幅でも 3 列は確保できる）
+
+→ 詳細設計は本フェーズのみで完結するため `docs/` 分離不要
 
 ---
 

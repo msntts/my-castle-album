@@ -37,9 +37,16 @@ export function useAuth() {
       setState({ isAuthenticated: false, error: null });
 
       return new Promise((resolve, reject) => {
+        const pool = getUserPool();
+        if (!pool) {
+          const message = '認証設定が見つかりません。';
+          setState({ isAuthenticated: false, error: message });
+          reject(new Error(message));
+          return;
+        }
         const cognitoUser = new CognitoUser({
           Username: email,
-          Pool: getUserPool(),
+          Pool: pool,
           Storage: window.sessionStorage,
         });
 
