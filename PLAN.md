@@ -68,25 +68,6 @@
 
 ---
 
-## Phase 14: 写真ギャラリー UX 改善（詳細パネル幅拡張・ボトムシート対応）
-
-方針: 案 B — 詳細パネルを広くして 3 列グリッドへ変更。モバイルはボトムシートに切り替え。
-
-- [x] 14-1. デスクトップ: 詳細パネル幅拡張 + 3 列グリッド
-  - `CastleDetail.tsx`: `maxWidth: 320px` → `maxWidth: 420px`、パネルをスクロール可能に（`overflowY: auto`、`maxHeight: calc(100dvh - 32px)`）
-  - `PhotoGallery.tsx`: `gridTemplateColumns: 'repeat(4, 1fr)'` → `repeat(3, 1fr)`、`gap: 4px` → `6px`
-  - サムネイル 1 枚: 約 65px → 約 120px
-
-- [x] 14-2. モバイル（≤600px）: ボトムシート化
-  - `CastleDetail.tsx`: 画面幅 600px 以下のとき `position: fixed; bottom: 0; left: 0; right: 0; top: auto` にして画面下部に表示
-  - 高さ: `max-height: 60dvh`、スクロール可能
-  - 上端を掴んで閉じられるよう上部に drag handle バーを表示
-  - 写真グリッドは 3 列を維持（モバイル幅でも 3 列は確保できる）
-
-→ 詳細設計は本フェーズのみで完結するため `docs/` 分離不要
-
----
-
 ## 完了済みフェーズ
 - Phase 1: プロジェクト基盤 `8057337..3ad56e1`
 - Phase 2: ドメインモデル `41158dc..207a691`
@@ -101,3 +82,5 @@
 - Phase 10: 認証 (Cognito) `fc4e645..bfc492f`
 - Phase 11: フロントエンドAWS統合 `c021479..a60764e`
 - Phase 12: CI/CD (GitHub Actions) `04f5af9..c7d6e7c`
+- Phase 13: UI/UX改善（レスポンシブ・地図幅・ピンサイズ・ボタン位置） `16247cc..284089e`
+- Phase 14: 写真ギャラリー UX 改善（詳細パネル幅拡張・ボトムシート対応） `bafbaf7..6d9289f`
