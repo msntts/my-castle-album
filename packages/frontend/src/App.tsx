@@ -10,9 +10,21 @@ import { LoginModal } from './presentation/components/LoginModal';
 import { MascotCharacter } from './presentation/components/MascotCharacter';
 import { useAuth } from './presentation/hooks/useAuth';
 
+function useIsWide() {
+  const [isWide, setIsWide] = useState(() => window.innerWidth >= 1100);
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1100px)');
+    const handler = (e: MediaQueryListEvent) => setIsWide(e.matches);
+    mq.addEventListener('change', handler);
+    return () => mq.removeEventListener('change', handler);
+  }, []);
+  return isWide;
+}
+
 function App() {
   const { isAuthenticated, error: authError, login, completeMfa, logout, getAccessToken } = useAuth();
   const backend = useMemo(() => createBackend(getAccessToken), [getAccessToken]);
+  const isWide = useIsWide();
 
   const [castles, setCastles] = useState<Castle[]>([]);
   const [selectedCastle, setSelectedCastle] = useState<Castle | null>(null);
@@ -77,6 +89,29 @@ function App() {
 
   return (
     <AppLayout
+      panelContent={
+        selectedCastle && !isLoadingCastle ? (
+          <CastleDetail
+            castle={selectedCastle}
+            isAdminMode={isAdminMode}
+            onClose={() => setSelectedCastle(null)}
+            onCastleUpdated={(updated) => {
+              setCastles((prev) =>
+                prev.map((c) => (c.castleId === updated.castleId ? updated : c))
+              );
+              setSelectedCastle(updated);
+            }}
+            onDelete={async () => {
+              await backend.repository.delete(selectedCastle.castleId);
+              setCastles((prev) => prev.filter((c) => c.castleId !== selectedCastle.castleId));
+              setSelectedCastle(null);
+            }}
+            imageStorage={imageStorage}
+            castleRepository={backend.repository}
+            inSidebar={isWide}
+          />
+        ) : null
+      }
       mapContent={
         <CastleMap>
           {castles.map((castle) => (
@@ -86,6 +121,7 @@ function App() {
               onClick={handleCastleSelect}
               imageStorage={getPinImageStorage(castle.castleId)}
               draggable={isAdminMode}
+              suppressed={!!selectedCastle && !isWide}
               onPositionChange={async (lat, lng) => {
                 const updated: Castle = {
                   ...castle,
@@ -142,7 +178,7 @@ function App() {
                 position: 'absolute',
                 top: 16,
                 right: 16,
-                zIndex: 1000,
+                zIndex: 2000,
                 background: 'white',
                 padding: '16px',
                 borderRadius: '8px',
@@ -152,27 +188,6 @@ function App() {
             >
               読み込み中...
             </div>
-          )}
-
-          {selectedCastle && !isLoadingCastle && (
-            <CastleDetail
-              castle={selectedCastle}
-              isAdminMode={isAdminMode}
-              onClose={() => setSelectedCastle(null)}
-              onCastleUpdated={(updated) => {
-                setCastles((prev) =>
-                  prev.map((c) => (c.castleId === updated.castleId ? updated : c))
-                );
-                setSelectedCastle(updated);
-              }}
-              onDelete={async () => {
-                await backend.repository.delete(selectedCastle.castleId);
-                setCastles((prev) => prev.filter((c) => c.castleId !== selectedCastle.castleId));
-                setSelectedCastle(null);
-              }}
-              imageStorage={imageStorage}
-              castleRepository={backend.repository}
-            />
           )}
 
           {showLogin && (

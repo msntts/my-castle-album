@@ -29,6 +29,8 @@ export function PhotoGallery({
   const [loadedPhotoIds, setLoadedPhotoIds] = useState<Set<string>>(new Set());
   const [isUploading, setIsUploading] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const [brightness, setBrightness] = useState(100);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -124,6 +126,14 @@ export function PhotoGallery({
 
   function moveLightbox(delta: number) {
     setLightboxIndex((i) => i === null ? null : (i + delta + photos.length) % photos.length);
+    setZoom(1);
+    setBrightness(100);
+  }
+
+  function closeLightbox() {
+    setLightboxIndex(null);
+    setZoom(1);
+    setBrightness(100);
   }
 
   return (
@@ -232,37 +242,98 @@ export function PhotoGallery({
 
       {lightboxIndex !== null && (
         <div
-          onClick={() => setLightboxIndex(null)}
+          onClick={closeLightbox}
           style={{
-            position: 'fixed', inset: 0, zIndex: 2000,
+            position: 'fixed', inset: 0, zIndex: 3000,
             background: 'rgba(0,0,0,0.85)',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
           }}
         >
+          {/* 閉じるボタン */}
           <button
-            onClick={(e) => { e.stopPropagation(); moveLightbox(-1); }}
-            style={{ position: 'absolute', left: 16, background: 'none', border: 'none', color: 'white', fontSize: '2rem', cursor: 'pointer' }}
-          >
-            ‹
-          </button>
-          <img
-            src={urls[photos[lightboxIndex]?.photoId] ?? ''}
-            alt=""
-            onClick={(e) => e.stopPropagation()}
-            style={{ maxWidth: '90vw', maxHeight: '90vh', objectFit: 'contain', borderRadius: '4px' }}
-          />
-          <button
-            onClick={(e) => { e.stopPropagation(); moveLightbox(1); }}
-            style={{ position: 'absolute', right: 16, background: 'none', border: 'none', color: 'white', fontSize: '2rem', cursor: 'pointer' }}
-          >
-            ›
-          </button>
-          <button
-            onClick={() => setLightboxIndex(null)}
+            onClick={closeLightbox}
             style={{ position: 'absolute', top: 16, right: 16, background: 'none', border: 'none', color: 'white', fontSize: '1.5rem', cursor: 'pointer' }}
           >
             ✕
           </button>
+
+          {/* 前へ */}
+          <button
+            onClick={(e) => { e.stopPropagation(); moveLightbox(-1); }}
+            style={{ position: 'absolute', left: 16, background: 'none', border: 'none', color: 'white', fontSize: '2rem', cursor: 'pointer', top: '50%', transform: 'translateY(-50%)' }}
+          >
+            ‹
+          </button>
+
+          {/* 画像 */}
+          <img
+            src={urls[photos[lightboxIndex]?.photoId] ?? ''}
+            alt=""
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              maxWidth: '90vw',
+              maxHeight: '80vh',
+              objectFit: 'contain',
+              borderRadius: '4px',
+              transform: `scale(${zoom})`,
+              filter: `brightness(${brightness}%)`,
+              transition: 'transform 0.15s, filter 0.1s',
+            }}
+          />
+
+          {/* 次へ */}
+          <button
+            onClick={(e) => { e.stopPropagation(); moveLightbox(1); }}
+            style={{ position: 'absolute', right: 16, background: 'none', border: 'none', color: 'white', fontSize: '2rem', cursor: 'pointer', top: '50%', transform: 'translateY(-50%)' }}
+          >
+            ›
+          </button>
+
+          {/* コントロールバー */}
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              position: 'absolute', bottom: 24,
+              left: '50%', transform: 'translateX(-50%)',
+              display: 'flex', alignItems: 'center', gap: 16,
+              background: 'rgba(0,0,0,0.55)', borderRadius: 10,
+              padding: '8px 20px',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {/* 明るさ */}
+            <label style={{ color: 'white', fontSize: '0.8em', display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span>🌤</span>
+              <input
+                type="range"
+                min={40}
+                max={220}
+                value={brightness}
+                onChange={(e) => setBrightness(Number(e.target.value))}
+                style={{ width: 110, cursor: 'pointer' }}
+              />
+              <span style={{ minWidth: '3.5ch', textAlign: 'right' }}>{brightness}%</span>
+            </label>
+
+            <div style={{ width: 1, height: 20, background: 'rgba(255,255,255,0.3)' }} />
+
+            {/* ズーム */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <button
+                onClick={() => setZoom((z) => Math.max(1, +(z - 0.5).toFixed(1)))}
+                style={{ background: 'rgba(255,255,255,0.15)', border: 'none', color: 'white', width: 28, height: 28, borderRadius: 6, fontSize: '1.1rem', cursor: 'pointer', lineHeight: 1 }}
+              >
+                −
+              </button>
+              <span style={{ color: 'white', fontSize: '0.8em', minWidth: '3ch', textAlign: 'center' }}>{zoom}×</span>
+              <button
+                onClick={() => setZoom((z) => Math.min(4, +(z + 0.5).toFixed(1)))}
+                style={{ background: 'rgba(255,255,255,0.15)', border: 'none', color: 'white', width: 28, height: 28, borderRadius: 6, fontSize: '1.1rem', cursor: 'pointer', lineHeight: 1 }}
+              >
+                ＋
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

@@ -12,6 +12,8 @@ interface CastleDetailProps {
   onDelete?: () => void;
   imageStorage: ImageStorage;
   castleRepository?: CastleRepository;
+  /** サイドバー内に配置されるとき true。位置指定なしのブロック表示になる */
+  inSidebar?: boolean;
 }
 
 export function CastleDetail({
@@ -22,6 +24,7 @@ export function CastleDetail({
   onDelete,
   imageStorage,
   castleRepository,
+  inSidebar = false,
 }: CastleDetailProps) {
   const [isMobile, setIsMobile] = useState(() => window.innerWidth <= 600);
 
@@ -38,11 +41,15 @@ export function CastleDetail({
     }
   }
 
+  const sidebarStyle: React.CSSProperties = {
+    padding: '16px',
+  };
+
   const desktopStyle: React.CSSProperties = {
     position: 'absolute',
     top: 16,
     right: 16,
-    zIndex: 1000,
+    zIndex: 2000,
     background: 'white',
     padding: '16px',
     borderRadius: '8px',
@@ -59,7 +66,7 @@ export function CastleDetail({
     left: 0,
     right: 0,
     top: 'auto',
-    zIndex: 1000,
+    zIndex: 2000,
     background: 'white',
     padding: '0 16px 16px',
     borderRadius: '12px 12px 0 0',
@@ -68,9 +75,11 @@ export function CastleDetail({
     maxHeight: '60dvh',
   };
 
+  const style = inSidebar ? sidebarStyle : isMobile ? mobileStyle : desktopStyle;
+
   return (
-    <div style={isMobile ? mobileStyle : desktopStyle}>
-      {isMobile && (
+    <div style={style}>
+      {!inSidebar && isMobile && (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '10px 0 6px' }}>
           <div style={{ width: '40px', height: '4px', borderRadius: '2px', background: '#ccc' }} />
         </div>

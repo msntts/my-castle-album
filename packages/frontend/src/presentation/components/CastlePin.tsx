@@ -37,9 +37,11 @@ interface CastlePinProps {
   imageStorage: ImageStorage;
   draggable?: boolean;
   onPositionChange?: (lat: number, lng: number) => void;
+  /** 詳細パネル表示中に true にするとピンを詳細パネルの裏に沈める */
+  suppressed?: boolean;
 }
 
-export function CastlePin({ castle, onClick, imageStorage, draggable, onPositionChange }: CastlePinProps) {
+export function CastlePin({ castle, onClick, imageStorage, draggable, onPositionChange, suppressed = false }: CastlePinProps) {
   const map = useMap();
   const [zoom, setZoom] = useState(() => map.getZoom());
   const icon = useMemo(() => iconForZoom(zoom), [zoom]);
@@ -73,6 +75,7 @@ export function CastlePin({ castle, onClick, imageStorage, draggable, onPosition
       position={position}
       icon={icon}
       draggable={draggable}
+      zIndexOffset={suppressed ? -2000 : 0}
       eventHandlers={{
         click: () => onClick?.(castle),
         dragend: (e) => {
