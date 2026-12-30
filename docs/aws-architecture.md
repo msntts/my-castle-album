@@ -177,6 +177,7 @@ packages/infra/*.tfvars
 | `name` | String | 城名（Castle行のみ） |
 | `latitude` | Number | 緯度（Castle行のみ） |
 | `longitude` | Number | 経度（Castle行のみ） |
+| `thumbnailPhotoId` | String | ピンに出す写真の photoId（Castle行のみ、任意） |
 | `caption` | String | 写真説明（Photo行のみ、任意） |
 | `GSI1PK` | String | `ALL_CASTLES`（findAll用） |
 | `GSI1SK` | String | `CASTLE#{castleId}` |
@@ -185,7 +186,7 @@ packages/infra/*.tfvars
 
 | アクセスパターン | 操作 |
 |----------------|------|
-| 全城一覧取得 | GSI1: `GSI1PK = ALL_CASTLES` |
+| 全城一覧取得 | GSI2: `GSI1PK = ALL_CASTLES` |
 | 城1件取得（写真込み） | Query: `PK = CASTLE#{id}` |
 | 城保存（新規/更新） | PutItem: `PK=CASTLE#{id}, SK=METADATA` |
 | 城削除（写真も一括） | Query で写真一覧取得 → BatchWriteItem で25件ずつ分割削除（TransactWrite は25オペ上限のため不使用）。補償処理: 分割途中でエラーが出た場合は再実行で冪等になるよう DeleteItem を繰り返す。孤立 PHOTO レコードは Castle METADATA が存在しないものとして定期クリーンアップで対処可 |
@@ -210,34 +211,31 @@ resource "aws_dynamodb_table" "main" {
     hash_key        = "GSI1PK"
     range_key       = "GSI1SK"
     projection_type = "INCLUDE"
-    # ALL は PHOTO レコードの全属性も GSI に複製されて過剰。一覧表示に必要な属性のみ射影する
-    # 現ドメインモデルの Castle 一覧表示に必要な属性: name・latitude・longitude のみ
-    # photos は PHOTO#{photoId} 行に分離されているため一覧取得時は不要
-    # 新属性を Castle METADATA に追加した場合はここへの追記が必要（追記後は destroy→recreate が必要）
-    non_key_attributes = ["name", "latitude", "longitude"]
+    non_key_attributes = ["name", "latitude", "longitude"]  # 旧・城一覧用。GSI2 の本番確認後に削除する
   }
 
-  # ⚠️ GSI projection 変更時の注意: DynamoDB の GSI projection は in-place 変更不可。
-  # Terraform は destroy→recreate しようとするが prevent_destroy = true と競合して apply が失敗する。
-  # 既存テーブルがある場合は以下の手順で対応（データ損失防止のためアプリを必ず停止すること）:
-  #   1. アプリをメンテナンスモードにして書き込みを停止する
-  #      （具体的手段: API Gateway ステージを無効化 または Cognito アプリクライアントを無効化）
-  #   2. DynamoDB コンソールからテーブルを S3 へ JSON エクスポート
-  #      （エクスポート先 S3 バケットは BlockPublicAccess=ALL・SSE-S3 以上で暗号化されていることを確認）
-  #   3. エクスポート完了後、レコード件数をメモしておく
-  #   4. terraform state rm aws_dynamodb_table.main
-  #   5. prevent_destroy を一時的に false にして terraform apply（テーブル削除→再作成）
-  #      （この変更は PR レビュー必須・適用は MFA 有効な管理者アカウントのみで実施すること）
-  #   6. S3 からデータをインポート（ImportTable API または AWS CLI）
-  #   7. レコード件数・サンプルデータを手順3と照合して整合性を確認
-  #   8. prevent_destroy を true に戻して terraform apply
-  #   9. アプリのメンテナンスモードを解除
-  # ロールバック: 手順5実行前であれば terraform state に戻すだけで復元可能。
-  # 手順6以降に失敗した場合は手順2のエクスポートから再インポートする。
+  global_secondary_index {
+    name            = "GSI2"
+    hash_key        = "GSI1PK"  # GSI1 とキー属性を共用（既存データの書き換えが不要）
+    range_key       = "GSI1SK"
+    projection_type = "INCLUDE"
+    # 一覧 API（listCastles）が返す属性だけを射影する。photos は PHOTO#{photoId} 行にあるため不要
+    non_key_attributes = ["name", "latitude", "longitude", "thumbnailPhotoId"]
+  }
 
   lifecycle { prevent_destroy = true }
 }
 ```
+
+**一覧に返す属性を増やすとき（GSI の射影の変更）:**
+
+作成済みの GSI の射影は変更できない。Terraform で `non_key_attributes` を書き換えると、テーブルは残るが、GSI が削除→再作成され、その間は `GET /castles` が失敗する。新しい GSI を足して切り替える。
+
+1. 新しい射影の GSI を追加し、`listCastles` の `IndexName` を切り替える（同じ apply でよい。Lambda はテーブルに依存するので、GSI が ACTIVE になってから更新される）
+2. plan で、テーブルが `update in-place`、`0 to destroy` であることを確認して適用する
+3. 本番で一覧を確認してから、別の変更で古い GSI を削除する（1回の UpdateTable で作成・削除できる GSI は1つ）
+
+切り替え後に戻すときは `IndexName` だけを戻す。GSI の追加まで同時に取り消すと、Lambda の更新より先に GSI が消えて一覧が失敗する。
 
 ### 8-3: S3 バケット設計
 

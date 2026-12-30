@@ -24,14 +24,23 @@ resource "aws_dynamodb_table" "main" {
     type = "S"
   }
 
+  # 旧・城一覧用。GSI2 への切り替えが本番で確認できたら、別の変更で削除する
   global_secondary_index {
-    name            = "GSI1"
+    name               = "GSI1"
+    hash_key           = "GSI1PK"
+    range_key          = "GSI1SK"
+    projection_type    = "INCLUDE"
+    non_key_attributes = ["name", "latitude", "longitude"]
+  }
+
+  # 城一覧用。キー属性は GSI1 と共用するので、既存データの書き換えは不要
+  global_secondary_index {
+    name            = "GSI2"
     hash_key        = "GSI1PK"
     range_key       = "GSI1SK"
     projection_type = "INCLUDE"
-    # Castle 一覧表示に必要な属性のみ射影（PHOTO行の属性複製を防ぐ）
-    # 新属性を Castle METADATA に追加した場合はここへの追記が必要（destroy→recreate が必要）
-    non_key_attributes = ["name", "latitude", "longitude"]
+    # listCastles（lambda/castles/handler.ts）が返す属性と必ず揃える。射影していない属性は undefined になる
+    non_key_attributes = ["name", "latitude", "longitude", "thumbnailPhotoId"]
   }
 
   server_side_encryption {
@@ -48,8 +57,8 @@ resource "aws_dynamodb_table" "main" {
     Project = "my-castle-album"
   }
 
-  # ⚠️ GSI projection 変更時の注意: in-place 変更不可のため destroy→recreate が必要。
-  # prevent_destroy と競合するため docs/aws-architecture.md の手順を参照すること。
+  # ⚠️ 既存 GSI の射影を直接書き換えない。テーブルは残るが、GSI が削除→再作成される間は城一覧が失敗する。
+  # 新しい GSI を足して切り替える（手順は docs/aws-architecture.md の 8-2）。
   lifecycle {
     prevent_destroy = true
   }
