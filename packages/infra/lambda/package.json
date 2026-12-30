@@ -3,22 +3,23 @@
   "version": "0.0.0",
   "private": true,
   "scripts": {
+    "typecheck": "tsc --noEmit",
     "build": "pnpm build:castles && pnpm build:photos && pnpm build:cleanup",
-    "build:castles": "esbuild castles/handler.ts --bundle --platform=node --target=node22 --outfile=dist/castles/index.js",
-    "build:photos": "esbuild photos/handler.ts --bundle --platform=node --target=node22 --outfile=dist/photos/index.js",
-    "build:cleanup": "esbuild cleanup/handler.ts --bundle --platform=node --target=node22 --outfile=dist/cleanup/index.js"
+    "build:castles": "esbuild castles/handler.ts --bundle --platform=node --target=node24 --outfile=dist/castles/index.js",
+    "build:photos": "esbuild photos/handler.ts --bundle --platform=node --target=node24 --outfile=dist/photos/index.js",
+    "build:cleanup": "esbuild cleanup/handler.ts --bundle --platform=node --target=node24 --outfile=dist/cleanup/index.js"
   },
   "dependencies": {
-    "@aws-sdk/client-dynamodb": "^3.1048.0",
-    "@aws-sdk/client-s3": "^3.1048.0",
-    "@aws-sdk/lib-dynamodb": "^3.1048.0",
-    "@aws-sdk/s3-request-presigner": "^3.1048.0",
-    "ulid": "^2.3.0"
+    "@aws-sdk/client-dynamodb": "3.1196.0",
+    "@aws-sdk/client-s3": "3.1196.0",
+    "@aws-sdk/lib-dynamodb": "3.1196.0",
+    "@aws-sdk/s3-request-presigner": "3.1196.0",
+    "ulid": "2.4.0"
   },
   "devDependencies": {
-    "@types/aws-lambda": "^8.10.0",
-    "@types/node": "^22.0.0",
-    "esbuild": "^0.25.0",
-    "typescript": "~5.9.0"
+    "@types/aws-lambda": "8.10.166",
+    "@types/node": "24.19.5",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3"
   }
 }

@@ -145,7 +145,7 @@ terraform {
   required_providers {
     aws = {
       source  = "hashicorp/aws"
-      version = "~> 5.0"
+      version = "~> 6.0"
     }
   }
 }
@@ -411,7 +411,7 @@ resource "aws_s3_bucket_policy" "photos" {
 ### Lambda 構成
 - `castles-handler`: Castle CRUD
 - `photos-handler`: Photo管理 + Presigned URL発行
-- Runtime: Node.js 22.x / ARM64 (Graviton2・20%コスト削減) / **128MB** / タイムアウト10秒
+- Runtime: Node.js 24.x / ARM64 (Graviton2・20%コスト削減) / **128MB** / タイムアウト10秒
   - 256MB は過剰スペック。DynamoDB CRUD + Presigned URL 発行は 128MB で動作。無料枠終了後にコストが 2 倍になるため最小から始める
   - ⚠️ 本番投入前に SAM CLI または Lambda コンソールの `--memory-size 128` でスモークテストを実施し OOM が出ないことを確認する。OOM は CloudWatch Logs の `Runtime.OutOfMemory` エラー、または Lambda Insights の `memory_utilization` で検知可能。実測で不足する場合は 256MB に戻す
 

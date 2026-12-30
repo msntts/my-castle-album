@@ -37,7 +37,7 @@ function parseBody(raw: string | undefined): CastleInput {
 
 function isValidBody(
   b: CastleInput
-): b is { name: string; latitude: number; longitude: number } {
+): b is CastleInput & { name: string; latitude: number; longitude: number } {
   return (
     typeof b.name === "string" &&
     b.name.trim() !== "" &&

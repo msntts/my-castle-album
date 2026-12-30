@@ -32,8 +32,8 @@ packages/
 
 ### 前提条件
 
-- Node.js 20 以上
-- pnpm 9 以上
+- Node.js 24 以上
+- pnpm 11.29.1 以上（`package.json` の `packageManager` で固定）
 
 ```bash
 # pnpm が未インストールの場合
