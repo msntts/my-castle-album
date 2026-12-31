@@ -209,6 +209,20 @@ resource "aws_cloudfront_origin_access_control" "photos" {
   signing_protocol                  = "sigv4"
 }
 
+# 写真は同じ名前（同じ URL）で置き換わるので、ブラウザーに毎回、新しいものがあるかを確かめさせる。
+# 変わっていなければ 304 が返り、写真は送り直さない。
+resource "aws_cloudfront_response_headers_policy" "photos" {
+  name = "my-castle-album-photos-revalidate"
+
+  custom_headers_config {
+    items {
+      header   = "Cache-Control"
+      value    = "no-cache"
+      override = true
+    }
+  }
+}
+
 resource "aws_cloudfront_distribution" "main" {
   enabled             = true
   default_root_object = "index.html"
@@ -257,9 +271,12 @@ resource "aws_cloudfront_distribution" "main" {
         forward = "none"
       }
     }
+    # 0 = 配信のたびに S3 へ更新の有無を確かめる（変わっていなければ保存済みの写真を返す）
     min_ttl     = 0
-    default_ttl = 86400
+    default_ttl = 0
     max_ttl     = 31536000
+
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.photos.id
   }
 
   # SPA ルーティング: 存在しないパスは index.html で処理

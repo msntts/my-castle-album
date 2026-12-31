@@ -7,8 +7,9 @@ const cfDomain = (import.meta.env.VITE_CLOUDFRONT_DOMAIN as string | undefined) 
 const CLOUDFRONT = cfDomain && !cfDomain.startsWith('http') ? `https://${cfDomain}` : cfDomain;
 
 export class AwsImageStorage implements ImageStorage {
-  // photoId → imageUrl（同一セッション内のアップロードURLを高速返却するキャッシュ）
-  private readonly uploadCache = new Map<PhotoId, string>();
+  // photoId → この画面で追加・置き換えたときの目印。
+  // 同名の写真は同じ photoId のまま置き換わるので、URL を変えないと、ブラウザーが表示済みの古い写真を使い続ける
+  private readonly uploadVersions = new Map<PhotoId, string>();
   private readonly castleId: CastleId;
   private readonly getAccessToken: () => string | null;
   constructor(castleId: CastleId, getAccessToken: () => string | null) {
@@ -30,10 +31,9 @@ export class AwsImageStorage implements ImageStorage {
     });
     if (!res.ok) throw new Error(`POST /photos failed: ${res.status}`);
 
-    const { photoId, presignedUrl, imageUrl } = (await res.json()) as {
+    const { photoId, presignedUrl } = (await res.json()) as {
       photoId: string;
       presignedUrl: string;
-      imageUrl: string;
     };
 
     const uploadRes = await fetch(presignedUrl, {
@@ -43,15 +43,14 @@ export class AwsImageStorage implements ImageStorage {
     });
     if (!uploadRes.ok) throw new Error(`S3 upload failed: ${uploadRes.status}`);
 
-    this.uploadCache.set(photoId as PhotoId, imageUrl);
+    this.uploadVersions.set(photoId as PhotoId, crypto.randomUUID());
     return photoId as PhotoId;
   }
 
   async getUrl(photoId: PhotoId): Promise<string | undefined> {
-    return (
-      this.uploadCache.get(photoId) ??
-      `${CLOUDFRONT}/photos/${encodeURIComponent(this.castleId)}/${encodeURIComponent(photoId)}`
-    );
+    const url = `${CLOUDFRONT}/photos/${encodeURIComponent(this.castleId)}/${encodeURIComponent(photoId)}`;
+    const version = this.uploadVersions.get(photoId);
+    return version ? `${url}?v=${version}` : url;
   }
 
   async delete(photoId: PhotoId): Promise<void> {
@@ -67,6 +66,6 @@ export class AwsImageStorage implements ImageStorage {
     );
     if (!res.ok && res.status !== 404)
       throw new Error(`DELETE /photos/${photoId} failed: ${res.status}`);
-    this.uploadCache.delete(photoId);
+    this.uploadVersions.delete(photoId);
   }
 }

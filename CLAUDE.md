@@ -33,6 +33,7 @@ Prettier は未導入。コミット前に以下を実行する：
 ```bash
 pnpm -F frontend lint       # ESLint
 pnpm -F frontend typecheck  # tsc --noEmit
+pnpm -F frontend test       # Node.js 標準のテスト
 pnpm -F lambda typecheck    # Lambda を変更したとき
 pnpm -F lambda build        # Lambda を変更したとき
 ```

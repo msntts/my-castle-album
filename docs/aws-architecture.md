@@ -244,8 +244,15 @@ resource "aws_dynamodb_table" "main" {
 
 **オブジェクトキー命名規則:**
 ```
-photos/{castleId}/{photoId}.jpg
+photos/{castleId}/{photoId}
 ```
+
+`photoId` は、ファイル名を URL エンコードしたもの（ファイル名がなければ ULID）。拡張子は足さない。
+
+**同じ城に同じ名前の写真を追加すると、前の写真を置き換える。これは意図した動き。**
+- 写真を足したフォルダーを丸ごと入れ直しても、二重に並ばない
+- 切り抜いて同じ名前で保存し直した写真は、新しいほうだけが残る。前と後の両方を残すと、見分けて消す手間が増える
+- 前の写真は戻せない。同じ城に、別の写真を同じ名前で入れたときも置き換わる
 
 **Terraform HCL（`modules/storage/main.tf` 抜粋）:**
 ```hcl
@@ -330,6 +337,10 @@ CloudFront ディストリビューションは 8-4 で写真バケットと同�
 - `redirect-to-https` 強制
 - `PriceClass_200`（アジア・北米・欧州含む）
 - S3バケットポリシーは CloudFront の SourceArn で絞る
+- 写真（`/photos/*`）は、同じ URL のまま置き換わるので、古いものを出し続けないようにする
+  - CloudFront: `default_ttl = 0`。配信のたびに S3 へ更新の有無を確かめる
+  - ブラウザー: `Cache-Control: no-cache` を付ける。表示のたびに確かめ、変わっていなければ 304 で済む
+  - 追加・置き換えをした画面: URL に `?v=` を付け、表示済みの古い写真を使わせない（`AwsImageStorage.ts`）
 
 実物: [`packages/infra/modules/storage/main.tf`](../packages/infra/modules/storage/main.tf)（設定の細かい中身はこちらが正。ここには写さない）
 
@@ -370,7 +381,7 @@ CloudFront ディストリビューションは 8-4 で写真バケットと同�
 フロントエンド                Lambda                S3
     |                          |                     |
     |-- POST /photos --------->|                     |
-    |   { contentType }        |                     |
+    |   { contentType, fileName }                    |
     |                          |-- getSignedUrl ----->|
     |                          |<- presignedUrl ------|
     |<- { photoId, presignedUrl, imageUrl } ----------|
@@ -379,9 +390,9 @@ CloudFront ディストリビューションは 8-4 で写真バケットと同�
     |<- 200 OK ----------------------------------------|
 ```
 
-1. Lambda が `photoId`（ULID）を生成
-2. DynamoDB に Photo メタデータを保存
-3. S3 Presigned PUT URL を生成（有効期限5分）
+1. Lambda がファイル名から `photoId` を決める（8-3 参照）
+2. S3 Presigned PUT URL を生成（有効期限5分）
+3. DynamoDB に Photo メタデータを保存（URL の生成に失敗したとき、画像のない行を残さないため、この順にする）
 4. フロントエンドが Presigned URL へ直接 PUT（Lambda・API Gateway を経由しない）
 
 ### IAM最小権限ロール
@@ -649,7 +660,7 @@ CD は CI の結果を待たずに動く。`main` に入れる前に、CI が通
 
 全ブランチの push と PR で、次を確かめる。AWS の認証は使わない。
 
-- frontend: lint、typecheck、build（`VITE_USE_AWS` は `false`）
+- frontend: lint、typecheck、test、build（`VITE_USE_AWS` は `false`）
 - lambda: typecheck、build
 
 ---
@@ -712,6 +723,6 @@ state の競合を防ぐため、同時には実行しない。
 | **Cognito設定** | セルフサインアップ無効・SRP認証・TOTP MFA Required・強力なパスワードポリシー |
 | **Presigned URL有効期限** | 5分（300秒） |
 | **画像タイプ検証** | Lambda で JPEG・PNG・WebP・GIF の4種類だけ許可（クライアント申告値の検証）。マジックバイト検証は個人サイトの脅威モデルでは許容範囲として未実装 |
-| **オブジェクトキー** | ULID使用（連番・予測可能なキーを避ける） |
+| **オブジェクトキー** | ファイル名を使うため、推測できる。写真はすべて公開する前提なので許容する |
 | **DynamoDBインジェクション** | AWS SDK のパラメータバインディングを使用（文字列結合なし） |
 | **CI/CD認証** | GitHub Actions OIDC（長期アクセスキー不使用）・main ブランチのみ apply/deploy ロールを assume 可能・Terraform ロールはサービス限定ポリシー（AdministratorAccess 不使用） |

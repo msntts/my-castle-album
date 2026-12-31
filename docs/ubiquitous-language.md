@@ -25,7 +25,7 @@
 
 | 属性 | 英語名 | 型 | 説明 |
 |------|--------|----|------|
-| 写真ID | `photoId` | `PhotoId` (string) | 写真を一意に識別するID |
+| 写真ID | `photoId` | `PhotoId` (string) | 城の中で写真を一意に識別するID。ファイル名から決まる |
 | 城ID | `castleId` | `CastleId` | 紐付く城のID |
 | 説明 | `caption` | `string \| undefined` | 写真の説明（任意） |
 
@@ -51,7 +51,7 @@
 
 | メソッド | シグネチャ | 説明 |
 |---------|-----------|------|
-| 保存 | `save(file): Promise<PhotoId>` | 画像ファイルを保存し、確定したphotoIdを返す |
+| 保存 | `save(file): Promise<PhotoId>` | 画像ファイルを保存し、確定したphotoIdを返す。同じ名前の写真は置き換える |
 | URL取得 | `getUrl(photoId)` | 画像の表示用URLを返す（Base64 data URL または S3 URL） |
 | 削除 | `delete(photoId)` | 画像を削除する |
 

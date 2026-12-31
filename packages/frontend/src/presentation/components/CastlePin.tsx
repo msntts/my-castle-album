@@ -63,7 +63,8 @@ export function CastlePin({ castle, onClick, imageStorage, draggable, onPosition
       if (!cancelled) setThumbnailUrl(url ?? undefined);
     });
     return () => { cancelled = true; };
-  }, [castle.thumbnailPhotoId, imageStorage]);
+    // photos も見る: サムネイルの写真を同じ名前で置き換えると、photoId は同じまま URL だけが変わる
+  }, [castle.thumbnailPhotoId, castle.photos, imageStorage]);
 
   const position: [number, number] = [
     castle.location.latitude,
