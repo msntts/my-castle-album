@@ -27,20 +27,36 @@ resource "aws_dynamodb_table" "main" {
   # 旧・城一覧用。GSI2 への切り替えが本番で確認できたら、別の変更で削除する
   global_secondary_index {
     name               = "GSI1"
-    hash_key           = "GSI1PK"
-    range_key          = "GSI1SK"
     projection_type    = "INCLUDE"
     non_key_attributes = ["name", "latitude", "longitude"]
+
+    key_schema {
+      attribute_name = "GSI1PK"
+      key_type       = "HASH"
+    }
+
+    key_schema {
+      attribute_name = "GSI1SK"
+      key_type       = "RANGE"
+    }
   }
 
   # 城一覧用。キー属性は GSI1 と共用するので、既存データの書き換えは不要
   global_secondary_index {
     name            = "GSI2"
-    hash_key        = "GSI1PK"
-    range_key       = "GSI1SK"
     projection_type = "INCLUDE"
     # listCastles（lambda/castles/handler.ts）が返す属性と必ず揃える。射影していない属性は undefined になる
     non_key_attributes = ["name", "latitude", "longitude", "thumbnailPhotoId"]
+
+    key_schema {
+      attribute_name = "GSI1PK"
+      key_type       = "HASH"
+    }
+
+    key_schema {
+      attribute_name = "GSI1SK"
+      key_type       = "RANGE"
+    }
   }
 
   server_side_encryption {
