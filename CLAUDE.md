@@ -4,10 +4,10 @@
 
 - **モノレポ**: pnpm workspaces
   - `packages/frontend`: React + TypeScript (Vite)
-  - `packages/shared`: 共有型定義
-  - `packages/infra`: Terraform（Phase 8以降）
+  - `packages/shared`: 共有型定義の置き場（まだ中身はない）
+  - `packages/infra`: Terraform + Lambda
 - **地図**: Leaflet.js + OpenStreetMap（APIキー不要）
-- **ストレージ**: localStorage → AWS（DynamoDB + S3）移行予定
+- **ストレージ**: 本番は AWS（DynamoDB + S3）、ローカル開発は localStorage
 
 ## アーキテクチャ原則
 
@@ -39,11 +39,8 @@ pnpm -F lambda build        # Lambda を変更したとき
 
 エラーがあれば修正してから同じコミットに含める。
 
-## スキルの使い分け
+## 作業の進め方
 
-| 場面 | スキル |
+| 場面 | 使うもの |
 |------|--------|
-| 機能追加・バグ修正・リファクタリング | `/execute` |
 | 新機能・インフラの設計判断が必要 | Plan エージェントを呼び出す |
-| コミット前のコードレビュー | `/review`（グローバル CLAUDE.md により自動適用） |
-| 原因不明の不具合調査 | `/investigate` |
