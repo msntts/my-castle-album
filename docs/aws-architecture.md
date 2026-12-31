@@ -141,7 +141,7 @@ packages/infra/
 **`main.tf` の provider 設定:**
 ```hcl
 terraform {
-  required_version = "~> 1.9"
+  required_version = "~> 1.10"
   required_providers {
     aws = {
       source  = "hashicorp/aws"
@@ -473,8 +473,9 @@ resource "aws_cloudwatch_log_group" "photos" {
 
 > **既存環境への適用時の注意**: Lambda が先に実行されてロググループが自動生成済みの場合、terraform apply が `ResourceAlreadyExistsException` で失敗する。その場合は事前に import する:
 > ```bash
-> terraform import aws_cloudwatch_log_group.castles /aws/lambda/castles-handler
-> terraform import aws_cloudwatch_log_group.photos  /aws/lambda/photos-handler
+> terraform import module.api.aws_cloudwatch_log_group.castles /aws/lambda/my-castle-album-castles-handler
+> terraform import module.api.aws_cloudwatch_log_group.photos  /aws/lambda/my-castle-album-photos-handler
+> terraform import module.api.aws_cloudwatch_log_group.cleanup /aws/lambda/my-castle-album-cleanup-handler
 > ```
 
 ---
@@ -498,12 +499,13 @@ resource "aws_cloudwatch_log_group" "photos" {
 
 1. ユーザーがメール・パスワードを入力
 2. `amazon-cognito-identity-js` が Cognito へ SRP 認証
-3. idToken・accessToken（**メモリ保持**）+ refreshToken（**sessionStorage**）を取得
+3. idToken・accessToken・refreshToken を取得する。ライブラリが3つとも **sessionStorage** に保存し、アプリは API 呼び出し用に accessToken をメモリにも持つ
 4. 管理系APIリクエスト時に `Authorization: Bearer {accessToken}` を付与
 5. API Gateway JWT Authorizer が Cognito JWKS で自動検証（Lambda内では検証不要）
 
 - **accessToken を Bearer に使う**（idToken は身元証明用。API Gateway に渡すと email 等の PII がログに記録される）
-- **refreshToken は sessionStorage 保持**（localStorage はタブ跨ぎで永続するためセッション奪取リスクが高い。sessionStorage はタブ閉鎖で自動クリア）
+- **トークンは localStorage ではなく sessionStorage に保存する**（localStorage はタブ跨ぎで永続するためセッション奪取リスクが高い。sessionStorage はタブ閉鎖で自動クリア）
+- sessionStorage は同じページのスクリプトから読める。XSS が起きると3つとも盗まれうるので、メモリだけに持つ場合より守りは弱い
 
 **Terraform HCL（`modules/auth/main.tf` 抜粋）:**
 ```hcl
@@ -682,159 +684,21 @@ develop ──→ PR ──→ main ──→ CD（apply / deploy）
 
 ### 12-1: IAM OIDC Provider + GitHub Actions ロール
 
-`packages/infra/modules/cicd/main.tf` に追加する。
+実物: [`packages/infra/modules/cicd/main.tf`](../packages/infra/modules/cicd/main.tf)（権限の細かい中身はこちらが正。ここには写さない）
 
-```hcl
-# GitHub OIDC Provider（AWSアカウントに1つだけ作成）
-resource "aws_iam_openid_connect_provider" "github" {
-  url            = "https://token.actions.githubusercontent.com"
-  client_id_list = ["sts.amazonaws.com"]
-  # thumbprint は形式的な値（AWS は Amazon CA で実際に検証）
-  thumbprint_list = [
-    "6938fd4d98bab03faadb97b34396831e3780aea1",
-    "1c58a3a8518e8759bf075b76b750d4f2df264fcd",
-  ]
-}
+どちらのロールも、GitHub の OIDC で引き受ける。`sub` の条件で、このリポジトリの `main` ブランチからだけに限っている。
 
-locals {
-  oidc_arn = aws_iam_openid_connect_provider.github.arn
-  # main ブランチに限定（PR時のapply誤爆防止）
-  github_sub_main = "repo:msntts/my-castle-album:ref:refs/heads/main"
-}
+**`github-actions-terraform`（Terraform apply 用）**
 
-# --- ロール1: Terraform apply 用 ---
-resource "aws_iam_role" "github_terraform" {
-  name = "github-actions-terraform"
+- DynamoDB・S3・Lambda・CloudWatch Logs・アラーム・SNS は、このプロジェクトの名前のリソースだけに限る（ログの一覧と参照だけは全体）
+- API Gateway・Cognito・CloudFront・Scheduler・Events は、ID が自動で決まり名前で絞りにくいため、`Resource = "*"`
+- IAM ロールの作成と変更は `my-castle-album-*` だけ。付けられる管理ポリシーは `AWSLambdaBasicExecutionRole` だけ、`PassRole` の渡し先は Lambda・Scheduler・Events だけ
+- `github-actions-*` ロールは読み取りだけ。自分の権限を自分で広げられないようにするため、**これらのロールを変えるときは手元から apply する**
+- 残る弱点: インラインポリシーの中身は制限できない（対策の案は `main.tf` の TODO）
 
-  assume_role_policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect    = "Allow"
-      Principal = { Federated = local.oidc_arn }
-      Action    = "sts:AssumeRoleWithWebIdentity"
-      Condition = {
-        StringEquals = {
-          "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-          "token.actions.githubusercontent.com:sub" = local.github_sub_main
-        }
-      }
-    }]
-  })
-}
+**`github-actions-deploy`（SPA デプロイ用）**
 
-# Terraform が管理するサービスのみに限定したインラインポリシー
-resource "aws_iam_role_policy" "github_terraform" {
-  name = "terraform-managed-services"
-  role = aws_iam_role.github_terraform.id
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        # アプリケーション層のサービス（リソース単位での絞り込みは Terraform 管理範囲が
-        # 動的に変わるため * とし、サービス種別で最小化する）
-        Effect = "Allow"
-        Action = [
-          "dynamodb:*",
-          "s3:*",
-          "lambda:*",
-          "apigateway:*",
-          "cognito-idp:*",
-          "cloudfront:*",
-          "logs:*",
-          "scheduler:*",
-          "sns:*",
-          "events:*",
-        ]
-        Resource = "*"
-      },
-      {
-        # IAM: Lambda 実行ロール・OIDC ロール等の作成に必要な操作のみ列挙
-        Effect = "Allow"
-        Action = [
-          "iam:CreateRole", "iam:DeleteRole", "iam:GetRole",
-          "iam:TagRole", "iam:UntagRole", "iam:ListRoleTags",
-          "iam:UpdateAssumeRolePolicy",
-          "iam:AttachRolePolicy", "iam:DetachRolePolicy",
-          "iam:PutRolePolicy", "iam:DeleteRolePolicy",
-          "iam:GetRolePolicy", "iam:ListRolePolicies", "iam:ListAttachedRolePolicies",
-          "iam:PassRole",
-          "iam:CreatePolicy", "iam:DeletePolicy",
-          "iam:GetPolicy", "iam:GetPolicyVersion",
-          "iam:CreatePolicyVersion", "iam:DeletePolicyVersion", "iam:ListPolicyVersions",
-          "iam:ListEntitiesForPolicy",
-          "iam:CreateOpenIDConnectProvider", "iam:DeleteOpenIDConnectProvider",
-          "iam:GetOpenIDConnectProvider", "iam:TagOpenIDConnectProvider",
-          "iam:UntagOpenIDConnectProvider", "iam:UpdateOpenIDConnectProviderThumbprint",
-          "iam:AddClientIDToOpenIDConnectProvider", "iam:RemoveClientIDFromOpenIDConnectProvider",
-        ]
-        Resource = "*"
-      },
-      {
-        # Terraform state 操作・アカウント情報取得
-        Effect   = "Allow"
-        Action   = ["sts:GetCallerIdentity"]
-        Resource = "*"
-      },
-    ]
-  })
-}
-
-# --- ロール2: SPA デプロイ用（最小権限） ---
-resource "aws_iam_role" "github_deploy" {
-  name = "github-actions-deploy"
-
-  assume_role_policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect    = "Allow"
-      Principal = { Federated = local.oidc_arn }
-      Action    = "sts:AssumeRoleWithWebIdentity"
-      Condition = {
-        StringEquals = {
-          "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-          "token.actions.githubusercontent.com:sub" = local.github_sub_main
-        }
-      }
-    }]
-  })
-}
-
-resource "aws_iam_role_policy" "github_deploy" {
-  name = "spa-deploy"
-  role = aws_iam_role.github_deploy.id
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        # SPA バケットへのファイル同期
-        Effect = "Allow"
-        Action = ["s3:PutObject", "s3:DeleteObject", "s3:ListBucket"]
-        Resource = [
-          var.spa_bucket_arn,
-          "${var.spa_bucket_arn}/*",
-        ]
-      },
-      {
-        # CloudFront キャッシュ無効化
-        Effect   = "Allow"
-        Action   = "cloudfront:CreateInvalidation"
-        Resource = var.cloudfront_distribution_arn
-      },
-    ]
-  })
-}
-
-output "terraform_role_arn" { value = aws_iam_role.github_terraform.arn }
-output "deploy_role_arn"    { value = aws_iam_role.github_deploy.arn }
-```
-
-**`modules/cicd/variables.tf`:**
-```hcl
-variable "spa_bucket_arn"             { type = string }
-variable "cloudfront_distribution_arn" { type = string }
-```
+- SPA バケットへの書き込み・削除・一覧と、対象の CloudFront のキャッシュ無効化だけ
 
 ---
 

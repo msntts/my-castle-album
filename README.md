@@ -110,7 +110,7 @@ pnpm -F frontend lint
 ### 前提条件
 
 - AWS CLI（設定済み）
-- Terraform 1.9 以上
+- Terraform 1.10 以上（2.0 未満）
 
 ```bash
 aws configure          # または aws sso login
@@ -120,30 +120,15 @@ terraform -version
 
 ### デプロイ
 
-```bash
-cd packages/infra
+初回は、state の保存先の作成、Lambda のビルド、`terraform apply` を決まった順に行う。手順は [`docs/ops.md` の「初回構築手順」](./docs/ops.md#初回構築手順) に従う。
 
-# 変数ファイルを作成（.gitignore 対象）
-cp terraform.tfvars.example terraform.tfvars
-# terraform.tfvars を編集して実際の値を設定
-
-terraform init
-terraform plan
-terraform apply
-```
+構築後は、`main` への push で自動的に反映される。
 
 `terraform output` で API URL・Cognito ID・CloudFront ドメインを確認し、`.env.production` に設定する。
 
 ### Cognito 管理者ユーザーの作成
 
-```bash
-aws cognito-idp admin-create-user \
-  --user-pool-id <USER_POOL_ID> \
-  --username <EMAIL> \
-  --temporary-password <TEMP_PASSWORD>
-```
-
-初回ログイン時に TOTP（認証アプリ）の設定を求められる。
+アプリには、仮パスワードの変更と TOTP（認証アプリ）の登録の画面がない。どちらも `docs/ops.md` の [Step 5](./docs/ops.md#step-5-管理者ユーザー作成cognito) と [Step 8](./docs/ops.md#step-8-管理者としてサインインする) に従い、コマンドで行う。
 
 ---
 
@@ -174,3 +159,4 @@ GitHub Secrets に以下を登録する（詳細: `docs/aws-architecture.md`）�
 
 - [`PLAN.md`](./PLAN.md) — フェーズ概要と実装計画
 - [`docs/aws-architecture.md`](./docs/aws-architecture.md) — AWS アーキテクチャ詳細設計
+- [`docs/ops.md`](./docs/ops.md) — 構築・運用・廃棄の手順
