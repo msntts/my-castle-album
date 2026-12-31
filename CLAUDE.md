@@ -33,6 +33,8 @@ Prettier は未導入。コミット前に以下を実行する：
 ```bash
 pnpm -F frontend lint       # ESLint
 pnpm -F frontend typecheck  # tsc --noEmit
+pnpm -F lambda typecheck    # Lambda を変更したとき
+pnpm -F lambda build        # Lambda を変更したとき
 ```
 
 エラーがあれば修正してから同じコミットに含める。

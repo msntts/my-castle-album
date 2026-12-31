@@ -141,7 +141,7 @@ packages/infra/
 **`main.tf` の provider 設定:**
 ```hcl
 terraform {
-  required_version = "~> 1.9"
+  required_version = "~> 1.10"
   required_providers {
     aws = {
       source  = "hashicorp/aws"
@@ -208,19 +208,32 @@ resource "aws_dynamodb_table" "main" {
 
   global_secondary_index {
     name            = "GSI1"
-    hash_key        = "GSI1PK"
-    range_key       = "GSI1SK"
     projection_type = "INCLUDE"
     non_key_attributes = ["name", "latitude", "longitude"]  # 旧・城一覧用。GSI2 の本番確認後に削除する
+    key_schema {
+      attribute_name = "GSI1PK"
+      key_type       = "HASH"
+    }
+    key_schema {
+      attribute_name = "GSI1SK"
+      key_type       = "RANGE"
+    }
   }
 
   global_secondary_index {
     name            = "GSI2"
-    hash_key        = "GSI1PK"  # GSI1 とキー属性を共用（既存データの書き換えが不要）
-    range_key       = "GSI1SK"
     projection_type = "INCLUDE"
     # 一覧 API（listCastles）が返す属性だけを射影する。photos は PHOTO#{photoId} 行にあるため不要
     non_key_attributes = ["name", "latitude", "longitude", "thumbnailPhotoId"]
+    # GSI1 とキー属性を共用（既存データの書き換えが不要）
+    key_schema {
+      attribute_name = "GSI1PK"
+      key_type       = "HASH"
+    }
+    key_schema {
+      attribute_name = "GSI1SK"
+      key_type       = "RANGE"
+    }
   }
 
   lifecycle { prevent_destroy = true }
@@ -398,7 +411,7 @@ resource "aws_s3_bucket_policy" "photos" {
 
 | メソッド | パス | 認証 | 説明 |
 |---------|------|------|------|
-| GET | `/castles` | 不要 | 全城一覧取得（photos含む） |
+| GET | `/castles` | 不要 | 全城一覧取得（photos は含まない。ピンに出す `thumbnailPhotoId` を含む） |
 | GET | `/castles/{castleId}` | 不要 | 城1件取得（photos含む） |
 | POST | `/castles` | JWT必須 | 城追加 |
 | PUT | `/castles/{castleId}` | JWT必須 | 城更新 |
@@ -460,8 +473,9 @@ resource "aws_cloudwatch_log_group" "photos" {
 
 > **既存環境への適用時の注意**: Lambda が先に実行されてロググループが自動生成済みの場合、terraform apply が `ResourceAlreadyExistsException` で失敗する。その場合は事前に import する:
 > ```bash
-> terraform import aws_cloudwatch_log_group.castles /aws/lambda/castles-handler
-> terraform import aws_cloudwatch_log_group.photos  /aws/lambda/photos-handler
+> terraform import module.api.aws_cloudwatch_log_group.castles /aws/lambda/my-castle-album-castles-handler
+> terraform import module.api.aws_cloudwatch_log_group.photos  /aws/lambda/my-castle-album-photos-handler
+> terraform import module.api.aws_cloudwatch_log_group.cleanup /aws/lambda/my-castle-album-cleanup-handler
 > ```
 
 ---
@@ -485,12 +499,13 @@ resource "aws_cloudwatch_log_group" "photos" {
 
 1. ユーザーがメール・パスワードを入力
 2. `amazon-cognito-identity-js` が Cognito へ SRP 認証
-3. idToken・accessToken（**メモリ保持**）+ refreshToken（**sessionStorage**）を取得
+3. idToken・accessToken・refreshToken を取得する。ライブラリが3つとも **sessionStorage** に保存し、アプリは API 呼び出し用に accessToken をメモリにも持つ
 4. 管理系APIリクエスト時に `Authorization: Bearer {accessToken}` を付与
 5. API Gateway JWT Authorizer が Cognito JWKS で自動検証（Lambda内では検証不要）
 
 - **accessToken を Bearer に使う**（idToken は身元証明用。API Gateway に渡すと email 等の PII がログに記録される）
-- **refreshToken は sessionStorage 保持**（localStorage はタブ跨ぎで永続するためセッション奪取リスクが高い。sessionStorage はタブ閉鎖で自動クリア）
+- **トークンは localStorage ではなく sessionStorage に保存する**（localStorage はタブ跨ぎで永続するためセッション奪取リスクが高い。sessionStorage はタブ閉鎖で自動クリア）
+- sessionStorage は同じページのスクリプトから読める。XSS が起きると3つとも盗まれうるので、メモリだけに持つ場合より守りは弱い
 
 **Terraform HCL（`modules/auth/main.tf` 抜粋）:**
 ```hcl
@@ -669,159 +684,21 @@ develop ──→ PR ──→ main ──→ CD（apply / deploy）
 
 ### 12-1: IAM OIDC Provider + GitHub Actions ロール
 
-`packages/infra/modules/cicd/main.tf` に追加する。
+実物: [`packages/infra/modules/cicd/main.tf`](../packages/infra/modules/cicd/main.tf)（権限の細かい中身はこちらが正。ここには写さない）
 
-```hcl
-# GitHub OIDC Provider（AWSアカウントに1つだけ作成）
-resource "aws_iam_openid_connect_provider" "github" {
-  url            = "https://token.actions.githubusercontent.com"
-  client_id_list = ["sts.amazonaws.com"]
-  # thumbprint は形式的な値（AWS は Amazon CA で実際に検証）
-  thumbprint_list = [
-    "6938fd4d98bab03faadb97b34396831e3780aea1",
-    "1c58a3a8518e8759bf075b76b750d4f2df264fcd",
-  ]
-}
+どちらのロールも、GitHub の OIDC で引き受ける。`sub` の条件で、このリポジトリの `main` ブランチからだけに限っている。
 
-locals {
-  oidc_arn = aws_iam_openid_connect_provider.github.arn
-  # main ブランチに限定（PR時のapply誤爆防止）
-  github_sub_main = "repo:msntts/my-castle-album:ref:refs/heads/main"
-}
+**`github-actions-terraform`（Terraform apply 用）**
 
-# --- ロール1: Terraform apply 用 ---
-resource "aws_iam_role" "github_terraform" {
-  name = "github-actions-terraform"
+- DynamoDB・S3・Lambda・CloudWatch Logs・アラーム・SNS は、このプロジェクトの名前のリソースだけに限る（ログの一覧と参照だけは全体）
+- API Gateway・Cognito・CloudFront・Scheduler・Events は、ID が自動で決まり名前で絞りにくいため、`Resource = "*"`
+- IAM ロールの作成と変更は `my-castle-album-*` だけ。付けられる管理ポリシーは `AWSLambdaBasicExecutionRole` だけ、`PassRole` の渡し先は Lambda・Scheduler・Events だけ
+- `github-actions-*` ロールは読み取りだけ。自分の権限を自分で広げられないようにするため、**これらのロールを変えるときは手元から apply する**
+- 残る弱点: インラインポリシーの中身は制限できない（対策の案は `main.tf` の TODO）
 
-  assume_role_policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect    = "Allow"
-      Principal = { Federated = local.oidc_arn }
-      Action    = "sts:AssumeRoleWithWebIdentity"
-      Condition = {
-        StringEquals = {
-          "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-          "token.actions.githubusercontent.com:sub" = local.github_sub_main
-        }
-      }
-    }]
-  })
-}
+**`github-actions-deploy`（SPA デプロイ用）**
 
-# Terraform が管理するサービスのみに限定したインラインポリシー
-resource "aws_iam_role_policy" "github_terraform" {
-  name = "terraform-managed-services"
-  role = aws_iam_role.github_terraform.id
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        # アプリケーション層のサービス（リソース単位での絞り込みは Terraform 管理範囲が
-        # 動的に変わるため * とし、サービス種別で最小化する）
-        Effect = "Allow"
-        Action = [
-          "dynamodb:*",
-          "s3:*",
-          "lambda:*",
-          "apigateway:*",
-          "cognito-idp:*",
-          "cloudfront:*",
-          "logs:*",
-          "scheduler:*",
-          "sns:*",
-          "events:*",
-        ]
-        Resource = "*"
-      },
-      {
-        # IAM: Lambda 実行ロール・OIDC ロール等の作成に必要な操作のみ列挙
-        Effect = "Allow"
-        Action = [
-          "iam:CreateRole", "iam:DeleteRole", "iam:GetRole",
-          "iam:TagRole", "iam:UntagRole", "iam:ListRoleTags",
-          "iam:UpdateAssumeRolePolicy",
-          "iam:AttachRolePolicy", "iam:DetachRolePolicy",
-          "iam:PutRolePolicy", "iam:DeleteRolePolicy",
-          "iam:GetRolePolicy", "iam:ListRolePolicies", "iam:ListAttachedRolePolicies",
-          "iam:PassRole",
-          "iam:CreatePolicy", "iam:DeletePolicy",
-          "iam:GetPolicy", "iam:GetPolicyVersion",
-          "iam:CreatePolicyVersion", "iam:DeletePolicyVersion", "iam:ListPolicyVersions",
-          "iam:ListEntitiesForPolicy",
-          "iam:CreateOpenIDConnectProvider", "iam:DeleteOpenIDConnectProvider",
-          "iam:GetOpenIDConnectProvider", "iam:TagOpenIDConnectProvider",
-          "iam:UntagOpenIDConnectProvider", "iam:UpdateOpenIDConnectProviderThumbprint",
-          "iam:AddClientIDToOpenIDConnectProvider", "iam:RemoveClientIDFromOpenIDConnectProvider",
-        ]
-        Resource = "*"
-      },
-      {
-        # Terraform state 操作・アカウント情報取得
-        Effect   = "Allow"
-        Action   = ["sts:GetCallerIdentity"]
-        Resource = "*"
-      },
-    ]
-  })
-}
-
-# --- ロール2: SPA デプロイ用（最小権限） ---
-resource "aws_iam_role" "github_deploy" {
-  name = "github-actions-deploy"
-
-  assume_role_policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect    = "Allow"
-      Principal = { Federated = local.oidc_arn }
-      Action    = "sts:AssumeRoleWithWebIdentity"
-      Condition = {
-        StringEquals = {
-          "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-          "token.actions.githubusercontent.com:sub" = local.github_sub_main
-        }
-      }
-    }]
-  })
-}
-
-resource "aws_iam_role_policy" "github_deploy" {
-  name = "spa-deploy"
-  role = aws_iam_role.github_deploy.id
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        # SPA バケットへのファイル同期
-        Effect = "Allow"
-        Action = ["s3:PutObject", "s3:DeleteObject", "s3:ListBucket"]
-        Resource = [
-          var.spa_bucket_arn,
-          "${var.spa_bucket_arn}/*",
-        ]
-      },
-      {
-        # CloudFront キャッシュ無効化
-        Effect   = "Allow"
-        Action   = "cloudfront:CreateInvalidation"
-        Resource = var.cloudfront_distribution_arn
-      },
-    ]
-  })
-}
-
-output "terraform_role_arn" { value = aws_iam_role.github_terraform.arn }
-output "deploy_role_arn"    { value = aws_iam_role.github_deploy.arn }
-```
-
-**`modules/cicd/variables.tf`:**
-```hcl
-variable "spa_bucket_arn"             { type = string }
-variable "cloudfront_distribution_arn" { type = string }
-```
+- SPA バケットへの書き込み・削除・一覧と、対象の CloudFront のキャッシュ無効化だけ
 
 ---
 
@@ -856,78 +733,26 @@ aws dynamodb create-table \
 
 ### 12-3: CI ワークフロー（`.github/workflows/ci.yml`）
 
-```yaml
-name: CI
+実物: [`ci.yml`](../.github/workflows/ci.yml)（版や手順はこちらが正。ここには写さない）
 
-on:
-  push:
-    branches: ["**"]
-  pull_request:
+全ブランチの push と PR で、次を確かめる。AWS の認証は使わない。
 
-jobs:
-  lint-typecheck-build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 9
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      - run: pnpm -F frontend lint
-
-      - run: pnpm -F frontend typecheck
-
-      - run: pnpm -F frontend build
-```
+- frontend: lint、typecheck、build（`VITE_USE_AWS` は `false`）
+- lambda: typecheck、build
 
 ---
 
 ### 12-4: CD インフラワークフロー（`.github/workflows/cd-infra.yml`）
 
-```yaml
-name: CD Infra
+実物: [`cd-infra.yml`](../.github/workflows/cd-infra.yml)（版や手順はこちらが正。ここには写さない）
 
-on:
-  push:
-    branches: [main]
-    paths:
-      - "packages/infra/**"
+`main` への push で `packages/infra/**` が変わったときに動く。
 
-permissions:
-  id-token: write   # OIDC に必須
-  contents: read
+1. Lambda をビルドする（Terraform がビルド結果を zip にするため、先に行う）
+2. OIDC で `github-actions-terraform` ロールを引き受ける（`id-token: write` が必須）
+3. `terraform plan` の結果を、そのまま `terraform apply` する。**間に人の確認は入らない**ので、差分の確認は `main` に入れる前に済ませる
 
-jobs:
-  terraform:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: packages/infra
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: "~> 1.9"  # Terraform 1.9.x LTS（実装時に最新パッチを確認）
-
-      - uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ secrets.AWS_TERRAFORM_ROLE_ARN }}
-          aws-region: ap-northeast-1
-
-      - run: terraform init
-      - run: terraform plan -out=tfplan
-      - run: terraform apply tfplan
-```
+state の競合を防ぐため、同時には実行しない。
 
 **GitHub Secrets に登録するもの:**
 
@@ -940,68 +765,14 @@ jobs:
 
 ### 12-5: CD フロントエンドワークフロー（`.github/workflows/cd-frontend.yml`）
 
-```yaml
-name: CD Frontend
+実物: [`cd-frontend.yml`](../.github/workflows/cd-frontend.yml)（版や手順はこちらが正。ここには写さない）
 
-on:
-  push:
-    branches: [main]
-    paths:
-      - "packages/frontend/**"
-      - "packages/shared/**"
+`main` への push で `packages/frontend/**` か `packages/shared/**` が変わったときに動く。
 
-permissions:
-  id-token: write
-  contents: read
-
-jobs:
-  deploy:
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 9
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      - name: Build
-        run: pnpm -F frontend build
-        env:
-          VITE_USE_AWS: "true"
-          VITE_API_BASE_URL: ${{ secrets.VITE_API_BASE_URL }}
-          VITE_COGNITO_USER_POOL_ID: ${{ secrets.VITE_COGNITO_USER_POOL_ID }}
-          VITE_COGNITO_CLIENT_ID: ${{ secrets.VITE_COGNITO_CLIENT_ID }}
-          VITE_CLOUDFRONT_DOMAIN: ${{ secrets.VITE_CLOUDFRONT_DOMAIN }}
-
-      - uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
-          aws-region: ap-northeast-1
-
-      - name: Sync to S3
-        run: |
-          aws s3 sync packages/frontend/dist s3://${{ secrets.SPA_BUCKET_NAME }} \
-            --delete \
-            --cache-control "public,max-age=31536000,immutable" \
-            --exclude "index.html"
-          # index.html はキャッシュさせない（デプロイ即時反映のため）
-          aws s3 cp packages/frontend/dist/index.html s3://${{ secrets.SPA_BUCKET_NAME }}/index.html \
-            --cache-control "no-cache,no-store,must-revalidate"
-
-      - name: CloudFront Invalidation
-        run: |
-          aws cloudfront create-invalidation \
-            --distribution-id ${{ secrets.CLOUDFRONT_DISTRIBUTION_ID }} \
-            --paths "/*"
-```
+1. lint、typecheck、build（`VITE_USE_AWS` は `true`。ほかの値は下の Secrets から渡す）
+2. OIDC で `github-actions-deploy` ロールを引き受ける
+3. SPA バケットへ `aws s3 sync --delete` で同期する（`Cache-Control` は付けていない）
+4. CloudFront のキャッシュをすべて無効化する
 
 **追加 Secrets（フロントエンド用）:**
 

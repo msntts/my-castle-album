@@ -63,7 +63,7 @@ Castle集約の永続化を担う唯一のリポジトリ。Photoは Castle を�
 
 | メソッド | 説明 |
 |---------|------|
-| `findAll()` | 全城一覧（photos含む） |
+| `findAll()` | 全城一覧（AWS 実装では photos は空。写真は `findById` で取得する） |
 | `findById(castleId)` | 城IDで1件取得（photos含む） |
 | `save(castle)` | 城を保存（新規・更新） |
 | `delete(castleId)` | 城を削除 |
