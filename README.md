@@ -22,7 +22,7 @@
 ```
 packages/
   frontend/   # React SPA (Vite)
-  shared/     # 共有型定義
+  shared/     # 共有型定義の置き場（まだ中身はない）
   infra/      # Terraform + Lambda ソース
 ```
 
@@ -91,7 +91,7 @@ pnpm build
 # 型チェック（全パッケージ）
 pnpm typecheck
 
-# リント（全パッケージ）
+# リント（今あるのは frontend だけ）
 pnpm lint
 ```
 
@@ -139,13 +139,16 @@ GitHub Actions で以下のワークフローが動作する：
 | ワークフロー | トリガー | 内容 |
 |------------|---------|------|
 | `ci.yml` | 全ブランチ push / PR | lint・typecheck・build |
-| `cd-infra.yml` | main push（`packages/infra/**`） | terraform apply |
-| `cd-frontend.yml` | main push（`packages/frontend/**`） | S3 sync + CloudFront キャッシュ無効化 |
+| `cd-infra.yml` | main push（`packages/infra/**`） | terraform plan + apply |
+| `cd-frontend.yml` | main push（`packages/frontend/**`、`packages/shared/**`） | S3 sync + CloudFront キャッシュ無効化 |
+
+CD は CI の結果を待たずに動く。`main` に入れる前に、CI が通っていることを確かめる。
 
 GitHub Secrets に以下を登録する（詳細: `docs/aws-architecture.md`）：
 
 - `AWS_TERRAFORM_ROLE_ARN`
 - `AWS_DEPLOY_ROLE_ARN`
+- `TF_VAR_ALERT_EMAIL`
 - `VITE_API_BASE_URL`
 - `VITE_COGNITO_USER_POOL_ID`
 - `VITE_COGNITO_CLIENT_ID`

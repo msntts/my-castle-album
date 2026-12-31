@@ -30,7 +30,7 @@ PS1 スクリプトは内部で `aws sso get-role-credentials` を呼び出し�
 
 | 操作 | Makefile (Git Bash) | PowerShell |
 |---|---|---|
-| S3/DynamoDB 初期化 | `make init-backend` | `.\scripts\init-backend.ps1` |
+| State バックエンド初期化 | `make init-backend` | `.\scripts\init-backend.ps1` |
 | Lambda ビルド | `make lambda-build` | `cd lambda; pnpm install --frozen-lockfile; pnpm build` |
 | terraform init | `make tf-init` | `terraform init` |
 | terraform plan | `make tf-plan ALERT_EMAIL=x` | `.\scripts\tf-plan.ps1 -AlertEmail x` |
@@ -100,7 +100,7 @@ make tf-apply
 
 ### Step 5: 管理者ユーザー作成（Cognito）
 
-`PASSWORD` は 16 文字以上・大文字小文字・数字・記号を混在させること。
+`PASSWORD` は 12 文字以上・大文字小文字・数字・記号を混在させること（Cognito の設定）。16 文字以上を推奨する。
 
 ```
 make create-admin USERNAME=your@email.com PASSWORD=xxxxxx
@@ -169,8 +169,11 @@ git push
 ```
 
 GitHub Actions が自動で以下を実行:
-- `packages/frontend/**` 変更 → CI → CD Frontend（S3 sync + CloudFront invalidation）
-- `packages/infra/**` 変更 → CI → CD Infra（terraform plan + apply）
+- 全ブランチの push → CI
+- `main` への push で `packages/frontend/**` か `packages/shared/**` が変更 → CD Frontend（S3 sync + CloudFront invalidation）
+- `main` への push で `packages/infra/**` が変更 → CD Infra（terraform plan + apply）
+
+> CD は CI の結果を待たずに、同時に動く。`main` に入れる前に、CI が通っていることを確かめる。
 
 ### Terraform を手動で apply する（緊急時）
 
