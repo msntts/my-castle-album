@@ -93,6 +93,9 @@ pnpm typecheck
 
 # リント（全パッケージ）
 pnpm lint
+
+# テスト（frontend）
+pnpm -F frontend test
 ```
 
 パッケージ個別に実行する場合：

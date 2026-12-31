@@ -31,6 +31,8 @@ jobs:
 
       - run: pnpm -F frontend typecheck
 
+      - run: pnpm -F frontend test
+
       - run: pnpm -F frontend build
         env:
           VITE_USE_AWS: "false"
