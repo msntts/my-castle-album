@@ -135,6 +135,12 @@ export function PhotoGallery({
     setPanY(0);
   }
 
+  function zoomOut() {
+    const next = Math.max(1, +(zoom - 0.5).toFixed(1));
+    setZoom(next);
+    if (next <= 1) { setPanX(0); setPanY(0); }
+  }
+
   function moveLightbox(delta: number) {
     setLightboxIndex((i) => i === null ? null : (i + delta + photos.length) % photos.length);
     resetLightboxControls();
@@ -144,10 +150,6 @@ export function PhotoGallery({
     setLightboxIndex(null);
     resetLightboxControls();
   }
-
-  useEffect(() => {
-    if (zoom <= 1) { setPanX(0); setPanY(0); }
-  }, [zoom]);
 
   useEffect(() => {
     if (lightboxIndex === null) return;
@@ -373,7 +375,7 @@ export function PhotoGallery({
             {/* ズーム */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <button
-                onClick={() => setZoom((z) => Math.max(1, +(z - 0.5).toFixed(1)))}
+                onClick={zoomOut}
                 style={{ background: 'rgba(255,255,255,0.15)', border: 'none', color: 'white', width: 28, height: 28, borderRadius: 6, fontSize: '1.1rem', cursor: 'pointer', lineHeight: 1 }}
               >
                 −

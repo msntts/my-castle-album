@@ -137,7 +137,7 @@ resource "aws_lambda_function" "castles" {
   function_name    = "my-castle-album-castles-handler"
   role             = aws_iam_role.castles.arn
   handler          = "index.handler"
-  runtime          = "nodejs22.x"
+  runtime          = "nodejs24.x"
   architectures    = ["arm64"]
   memory_size      = 128
   timeout          = 10
@@ -161,7 +161,7 @@ resource "aws_lambda_function" "photos" {
   function_name    = "my-castle-album-photos-handler"
   role             = aws_iam_role.photos.arn
   handler          = "index.handler"
-  runtime          = "nodejs22.x"
+  runtime          = "nodejs24.x"
   architectures    = ["arm64"]
   memory_size      = 128
   timeout          = 10
@@ -365,7 +365,7 @@ resource "aws_lambda_function" "cleanup" {
   function_name    = "my-castle-album-cleanup-handler"
   role             = aws_iam_role.cleanup.arn
   handler          = "index.handler"
-  runtime          = "nodejs22.x"
+  runtime          = "nodejs24.x"
   architectures    = ["arm64"]
   memory_size      = 128
   timeout          = 300

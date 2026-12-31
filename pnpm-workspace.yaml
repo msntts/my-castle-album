@@ -1,5 +1,13 @@
 packages:
   - 'packages/*'
   - 'packages/infra/lambda'
-onlyBuiltDependencies:
-  - esbuild
+
+# サプライチェーン攻撃への備え
+minimumReleaseAge: 10080 # 分。7日
+minimumReleaseAgeStrict: true
+trustPolicy: no-downgrade
+blockExoticSubdeps: true
+strictDepBuilds: true
+allowBuilds:
+  esbuild: false # バイナリは optionalDependencies で入るため、postinstall は不要
+savePrefix: ''

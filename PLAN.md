@@ -51,7 +51,7 @@
 - `Photo` ドメインは画像メタデータのみ（photoId, castleId, caption）。日付系は不要と判断
 - `Castle` ドメインも visitedAt 不要。castleId, name, location のみ
 - モノレポ：pnpm workspaces を採用。将来 `packages/backend`（AWS Lambda等）を追加しやすい構成
-- クロスプラットフォーム：`.gitattributes` で LF 統一、npm scripts は `cross-env` 使用、パス区切り文字は `/` に統一
+- クロスプラットフォーム：`.gitattributes` で LF 統一、パス区切り文字は `/` に統一
 - 地図：Google Maps を使わず Leaflet.js + OpenStreetMap を採用（APIキー・クレカ登録不要）。城検索は Nominatim（無料）
 
 ## Phase 13: UI/UX改善（レスポンシブ・地図幅・ピンサイズ・ボタン位置）
