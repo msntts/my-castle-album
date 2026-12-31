@@ -6,9 +6,9 @@
 |---|---|---|
 | AWS CLI v2 | 最新 | `aws --version` |
 | Terraform | ~> 1.9 | `terraform --version` |
-| pnpm | 10 | `pnpm --version` |
+| pnpm | 11.29.1 以上（`package.json` の `packageManager` で固定） | `pnpm --version` |
 | GitHub CLI | 最新 | `gh --version` |
-| Node.js | 22 | `node --version` |
+| Node.js | 24 以上 | `node --version` |
 
 ### AWS 認証
 

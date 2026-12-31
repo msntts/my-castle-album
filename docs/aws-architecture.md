@@ -208,19 +208,32 @@ resource "aws_dynamodb_table" "main" {
 
   global_secondary_index {
     name            = "GSI1"
-    hash_key        = "GSI1PK"
-    range_key       = "GSI1SK"
     projection_type = "INCLUDE"
     non_key_attributes = ["name", "latitude", "longitude"]  # 旧・城一覧用。GSI2 の本番確認後に削除する
+    key_schema {
+      attribute_name = "GSI1PK"
+      key_type       = "HASH"
+    }
+    key_schema {
+      attribute_name = "GSI1SK"
+      key_type       = "RANGE"
+    }
   }
 
   global_secondary_index {
     name            = "GSI2"
-    hash_key        = "GSI1PK"  # GSI1 とキー属性を共用（既存データの書き換えが不要）
-    range_key       = "GSI1SK"
     projection_type = "INCLUDE"
     # 一覧 API（listCastles）が返す属性だけを射影する。photos は PHOTO#{photoId} 行にあるため不要
     non_key_attributes = ["name", "latitude", "longitude", "thumbnailPhotoId"]
+    # GSI1 とキー属性を共用（既存データの書き換えが不要）
+    key_schema {
+      attribute_name = "GSI1PK"
+      key_type       = "HASH"
+    }
+    key_schema {
+      attribute_name = "GSI1SK"
+      key_type       = "RANGE"
+    }
   }
 
   lifecycle { prevent_destroy = true }
@@ -398,7 +411,7 @@ resource "aws_s3_bucket_policy" "photos" {
 
 | メソッド | パス | 認証 | 説明 |
 |---------|------|------|------|
-| GET | `/castles` | 不要 | 全城一覧取得（photos含む） |
+| GET | `/castles` | 不要 | 全城一覧取得（photos は含まない。ピンに出す `thumbnailPhotoId` を含む） |
 | GET | `/castles/{castleId}` | 不要 | 城1件取得（photos含む） |
 | POST | `/castles` | JWT必須 | 城追加 |
 | PUT | `/castles/{castleId}` | JWT必須 | 城更新 |
@@ -856,78 +869,26 @@ aws dynamodb create-table \
 
 ### 12-3: CI ワークフロー（`.github/workflows/ci.yml`）
 
-```yaml
-name: CI
+実物: [`ci.yml`](../.github/workflows/ci.yml)（版や手順はこちらが正。ここには写さない）
 
-on:
-  push:
-    branches: ["**"]
-  pull_request:
+全ブランチの push と PR で、次を確かめる。AWS の認証は使わない。
 
-jobs:
-  lint-typecheck-build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 9
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      - run: pnpm -F frontend lint
-
-      - run: pnpm -F frontend typecheck
-
-      - run: pnpm -F frontend build
-```
+- frontend: lint、typecheck、build（`VITE_USE_AWS` は `false`）
+- lambda: typecheck、build
 
 ---
 
 ### 12-4: CD インフラワークフロー（`.github/workflows/cd-infra.yml`）
 
-```yaml
-name: CD Infra
+実物: [`cd-infra.yml`](../.github/workflows/cd-infra.yml)（版や手順はこちらが正。ここには写さない）
 
-on:
-  push:
-    branches: [main]
-    paths:
-      - "packages/infra/**"
+`main` への push で `packages/infra/**` が変わったときに動く。
 
-permissions:
-  id-token: write   # OIDC に必須
-  contents: read
+1. Lambda をビルドする（Terraform がビルド結果を zip にするため、先に行う）
+2. OIDC で `github-actions-terraform` ロールを引き受ける（`id-token: write` が必須）
+3. `terraform plan` の結果を、そのまま `terraform apply` する。**間に人の確認は入らない**ので、差分の確認は `main` に入れる前に済ませる
 
-jobs:
-  terraform:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: packages/infra
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: "~> 1.9"  # Terraform 1.9.x LTS（実装時に最新パッチを確認）
-
-      - uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ secrets.AWS_TERRAFORM_ROLE_ARN }}
-          aws-region: ap-northeast-1
-
-      - run: terraform init
-      - run: terraform plan -out=tfplan
-      - run: terraform apply tfplan
-```
+state の競合を防ぐため、同時には実行しない。
 
 **GitHub Secrets に登録するもの:**
 
@@ -940,68 +901,14 @@ jobs:
 
 ### 12-5: CD フロントエンドワークフロー（`.github/workflows/cd-frontend.yml`）
 
-```yaml
-name: CD Frontend
+実物: [`cd-frontend.yml`](../.github/workflows/cd-frontend.yml)（版や手順はこちらが正。ここには写さない）
 
-on:
-  push:
-    branches: [main]
-    paths:
-      - "packages/frontend/**"
-      - "packages/shared/**"
+`main` への push で `packages/frontend/**` か `packages/shared/**` が変わったときに動く。
 
-permissions:
-  id-token: write
-  contents: read
-
-jobs:
-  deploy:
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 9
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      - name: Build
-        run: pnpm -F frontend build
-        env:
-          VITE_USE_AWS: "true"
-          VITE_API_BASE_URL: ${{ secrets.VITE_API_BASE_URL }}
-          VITE_COGNITO_USER_POOL_ID: ${{ secrets.VITE_COGNITO_USER_POOL_ID }}
-          VITE_COGNITO_CLIENT_ID: ${{ secrets.VITE_COGNITO_CLIENT_ID }}
-          VITE_CLOUDFRONT_DOMAIN: ${{ secrets.VITE_CLOUDFRONT_DOMAIN }}
-
-      - uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
-          aws-region: ap-northeast-1
-
-      - name: Sync to S3
-        run: |
-          aws s3 sync packages/frontend/dist s3://${{ secrets.SPA_BUCKET_NAME }} \
-            --delete \
-            --cache-control "public,max-age=31536000,immutable" \
-            --exclude "index.html"
-          # index.html はキャッシュさせない（デプロイ即時反映のため）
-          aws s3 cp packages/frontend/dist/index.html s3://${{ secrets.SPA_BUCKET_NAME }}/index.html \
-            --cache-control "no-cache,no-store,must-revalidate"
-
-      - name: CloudFront Invalidation
-        run: |
-          aws cloudfront create-invalidation \
-            --distribution-id ${{ secrets.CLOUDFRONT_DISTRIBUTION_ID }} \
-            --paths "/*"
-```
+1. lint、typecheck、build（`VITE_USE_AWS` は `true`。ほかの値は下の Secrets から渡す）
+2. OIDC で `github-actions-deploy` ロールを引き受ける
+3. SPA バケットへ `aws s3 sync --delete` で同期する（`Cache-Control` は付けていない）
+4. CloudFront のキャッシュをすべて無効化する
 
 **追加 Secrets（フロントエンド用）:**
 
