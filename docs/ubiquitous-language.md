@@ -17,6 +17,7 @@
 | 城名 | `name` | `string` | 城の名前（例：「姫路城」） |
 | 所在地 | `location` | `Location` | 緯度・経度 |
 | 写真一覧 | `photos` | `Photo[]` | この城に紐付く写真メタデータ |
+| サムネイル | `thumbnailPhotoId` | `string \| undefined` | ピンに出す写真のID（任意） |
 
 ### 写真 / Photo（Castle集約内）
 城に紐付くユーザーがアップロードした写真のメタデータ。
@@ -72,13 +73,7 @@ Castle集約の永続化を担う唯一のリポジトリ。Photoは Castle を�
 
 ## ビュー（表示用データ）
 
-### PhotoView
-表示時に `Photo`（メタデータ）と `ImageStorage.getUrl()` を組み合わせて作る読み取り専用の構造。ドメインモデルではない。
-
-| 属性 | 説明 |
-|------|------|
-| `photo` | `Photo`（メタデータ） |
-| `imageUrl` | `ImageStorage.getUrl()` の戻り値 |
+写真を表示するときは、`Photo`（メタデータ）と `ImageStorage.getUrl()` の URL を、画面（`PhotoGallery`）で組み合わせる。専用の型は持たず、ドメインモデルでもない。
 
 ---
 
@@ -88,8 +83,8 @@ Castle集約の永続化を担う唯一のリポジトリ。Photoは Castle を�
 |--------|--------|------|
 | ピン | `CastlePin` | 地図上の城マーカー |
 | 城詳細 | `CastleDetail` | ピンをクリックして開く城情報・写真パネル |
-| 閲覧モード | `ViewMode` | ピン・写真を閲覧するパブリックモード |
-| 管理モード | `AdminMode` | 城・写真を追加できるモード |
+| 閲覧モード | `isAdminMode` が `false` | ピン・写真を閲覧するパブリックモード |
+| 管理モード | `isAdminMode` が `true` | 城・写真を追加できるモード |
 | アルバム | `album` | 城ごとの写真コレクション |
 
 ---
@@ -106,8 +101,8 @@ Castle集約の永続化を担う唯一のリポジトリ。Photoは Castle を�
 [ 画像コンテキスト（インフラ） ]
   ImageStorage
     ← LocalStorageImageStorage（Base64）
-    ← S3ImageStorage（将来）
+    ← AwsImageStorage（S3）
 ```
 
 Castle集約がメタデータを持ち、画像データはImageStorageが管理する。
-ビュー層でこの2つを結合してPhotoViewを生成する。
+画面でこの2つを組み合わせて表示する。

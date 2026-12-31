@@ -20,8 +20,13 @@ graph TB
 
         subgraph API["API Layer"]
             APIGW["API Gateway HTTP API<br/>($1/百万リクエスト)"]
-            L_CASTLE["Lambda castles-handler<br/>ARM64 / 256MB"]
-            L_PHOTO["Lambda photos-handler<br/>ARM64 / 256MB"]
+            L_CASTLE["Lambda castles-handler<br/>ARM64 / 128MB"]
+            L_PHOTO["Lambda photos-handler<br/>ARM64 / 128MB"]
+        end
+
+        subgraph Batch["定期実行"]
+            SCH["EventBridge Scheduler<br/>週1回"]
+            L_CLEAN["Lambda cleanup-handler<br/>ARM64 / 128MB"]
         end
 
         subgraph Storage["Storage"]
@@ -40,6 +45,9 @@ graph TB
     L_PHOTO <-->|"メタデータ CRUD"| DDB
     L_PHOTO -->|"Presigned URL発行"| S3
     SPA -->|"PUT 画像バイナリ（Presigned URL直接）"| S3
+    SCH --> L_CLEAN
+    L_CLEAN -->|"持ち主のない写真を削除"| DDB
+    L_CLEAN -->|"持ち主のない画像を削除"| S3
     S3 <-->|"OAC"| CF_IMG
     SPA -->|"GET 画像"| CF_IMG
 ```
@@ -50,7 +58,7 @@ graph TB
 
 ### 8-0: Terraform デプロイ前提条件
 
-Phase 8 着手前に以下を準備する。
+以下を準備する。
 
 **1. AWS アカウント・CLI 設定**
 ```bash
@@ -58,55 +66,23 @@ aws configure  # または aws sso login
 aws sts get-caller-identity  # 疎通確認
 ```
 
-**2. Terraform インストール（1.x）**
+**2. Terraform インストール（1.10 以上、2.0 未満）**
 ```bash
 terraform -version
 ```
 
-**3. State バックエンド（S3 + DynamoDB ロック）**
+**3. State バックエンド（S3）**
 
-個人開発初期はローカル state で可。将来 CI/CD 化する際は S3 バックエンドに移行する。
+state は S3 バケット `my-castle-album-tfstate` に置き、ロックも S3 の機能（`use_lockfile = true`）で行う。ロック用の DynamoDB テーブルは使わない。設定の実物は [`packages/infra/main.tf`](../packages/infra/main.tf)。
 
-```hcl
-# backend.tf（S3バックエンド・移行後）
-terraform {
-  backend "s3" {
-    bucket         = "my-castle-album-tfstate"
-    key            = "infra/terraform.tfstate"
-    region         = "ap-northeast-1"
-    dynamodb_table = "my-castle-album-tfstate-lock"
-    encrypt        = true
-  }
-}
+**4. 構築とデプロイ**
 
-# ロックテーブル（PAY_PER_REQUEST 必須。デフォルト PROVISIONED にすると月 $0.56〜0.65 の固定費が発生する）
-resource "aws_dynamodb_table" "tfstate_lock" {
-  name         = "my-castle-album-tfstate-lock"
-  billing_mode = "PAY_PER_REQUEST"
-  hash_key     = "LockID"
-  attribute { name = "LockID"; type = "S" }
-
-  server_side_encryption { enabled = true }  # 他テーブルとの一貫性のため明示
-
-  lifecycle { prevent_destroy = true }
-}
-```
-
-**4. 初期化・デプロイ**
-```bash
-terraform init
-terraform plan
-terraform apply
-```
-
-**5. デプロイ方針（どちらか選択）**
+初回構築の手順は [`docs/ops.md`](./ops.md#初回構築手順) に従う。構築後のデプロイは次のとおり。
 
 | 方式 | 用途 | Credential 管理 |
 |------|------|----------------|
-| ローカル手動デプロイ | 個人開発（当面はこちら） | `~/.aws/credentials`（IAM User または SSO） |
-| CI/CD（GitHub Actions） | 将来自動化する場合 | OIDC による一時クレデンシャル（アクセスキー不要） |
-
-CI/CD 化する際は GitHub Actions の `aws-actions/configure-aws-credentials` + OIDC を採用する（長期アクセスキーをシークレットに保存しない）。
+| CI/CD（GitHub Actions） | 通常はこちら。`main` への push で動く | OIDC による一時クレデンシャル（アクセスキー不要） |
+| ローカル手動デプロイ | 初回構築、緊急時、デプロイ用ロール自体の変更 | IAM Identity Center（SSO）など |
 
 ---
 
@@ -131,11 +107,20 @@ packages/infra/
       main.tf
       variables.tf
       outputs.tf
+    cicd/              ← GitHub Actions 用の OIDC と IAM ロール
+      main.tf
+      variables.tf
+      outputs.tf
   lambda/              ← Lambda ソースコード（TypeScript + esbuild でバンドル）
     castles/
       handler.ts
     photos/
       handler.ts
+    cleanup/
+      handler.ts
+    shared/            ← 共通処理（認証・応答・AWS クライアント）
+  scripts/             ← 運用スクリプト（PowerShell）
+  Makefile             ← 運用コマンド（Git Bash）
 ```
 
 **`main.tf` の provider 設定:**
@@ -189,7 +174,7 @@ packages/infra/*.tfvars
 | 全城一覧取得 | GSI2: `GSI1PK = ALL_CASTLES` |
 | 城1件取得（写真込み） | Query: `PK = CASTLE#{id}` |
 | 城保存（新規/更新） | PutItem: `PK=CASTLE#{id}, SK=METADATA` |
-| 城削除（写真も一括） | Query で写真一覧取得 → BatchWriteItem で25件ずつ分割削除（TransactWrite は25オペ上限のため不使用）。補償処理: 分割途中でエラーが出た場合は再実行で冪等になるよう DeleteItem を繰り返す。孤立 PHOTO レコードは Castle METADATA が存在しないものとして定期クリーンアップで対処可 |
+| 城削除（写真も一括） | Query で写真一覧取得 → BatchWriteItem で25件ずつ分割削除（TransactWrite は25オペ上限のため不使用）。補償処理: 分割途中でエラーが出た場合は再実行で冪等になるよう DeleteItem を繰り返す。Castle METADATA のない孤立 PHOTO レコードは、週1回の `cleanup-handler` が削除する |
 | 写真追加 | PutItem: `PK=CASTLE#{id}, SK=PHOTO#{photoId}` |
 | 写真削除 | DeleteItem: `PK=CASTLE#{id}, SK=PHOTO#{photoId}` |
 
@@ -357,62 +342,14 @@ CloudFront ディストリビューションは 8-4 で写真バケットと同�
   - ブラウザー: `Cache-Control: no-cache` を付ける。表示のたびに確かめ、変わっていなければ 304 で済む
   - 追加・置き換えをした画面: URL に `?v=` を付け、表示済みの古い写真を使わせない（`AwsImageStorage.ts`）
 
-**Terraform HCL（`modules/storage/main.tf` 抜粋）:**
-```hcl
-resource "aws_cloudfront_origin_access_control" "photos" {
-  name                              = "photos-oac"
-  origin_access_control_origin_type = "s3"
-  signing_behavior                  = "always"
-  signing_protocol                  = "sigv4"
-}
+実物: [`packages/infra/modules/storage/main.tf`](../packages/infra/modules/storage/main.tf)（設定の細かい中身はこちらが正。ここには写さない）
 
-resource "aws_cloudfront_distribution" "photos" {
-  enabled         = true
-  price_class     = "PriceClass_200"
+1つのディストリビューションで、SPA と写真の両方を配信する。
 
-  origin {
-    domain_name              = aws_s3_bucket.photos.bucket_regional_domain_name
-    origin_id                = "photos-s3"
-    origin_access_control_id = aws_cloudfront_origin_access_control.photos.id
-  }
-
-  default_cache_behavior {
-    target_origin_id       = "photos-s3"
-    viewer_protocol_policy = "redirect-to-https"
-    allowed_methods        = ["GET", "HEAD"]
-    cached_methods         = ["GET", "HEAD"]
-    forwarded_values {
-      query_string = false
-      cookies { forward = "none" }
-    }
-  }
-
-  restrictions {
-    geo_restriction { restriction_type = "none" }
-  }
-
-  viewer_certificate { cloudfront_default_certificate = true }
-}
-
-# S3 バケットポリシー: CloudFront OAC のみ GET 許可
-resource "aws_s3_bucket_policy" "photos" {
-  bucket = aws_s3_bucket.photos.id
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect    = "Allow"
-      Principal = { Service = "cloudfront.amazonaws.com" }
-      Action    = "s3:GetObject"
-      Resource  = "${aws_s3_bucket.photos.arn}/*"
-      Condition = {
-        StringEquals = {
-          "AWS:SourceArn" = aws_cloudfront_distribution.photos.arn
-        }
-      }
-    }]
-  })
-}
-```
+| パス | 配信元 | 備考 |
+|------|--------|------|
+| 既定 | SPA バケット | S3 が 403・404 を返したら `index.html` を返す（SPA のルーティング用） |
+| `/photos/*` | 写真バケット | |
 
 ---
 
@@ -433,7 +370,8 @@ resource "aws_s3_bucket_policy" "photos" {
 ### Lambda 構成
 - `castles-handler`: Castle CRUD
 - `photos-handler`: Photo管理 + Presigned URL発行
-- Runtime: Node.js 24.x / ARM64 (Graviton2・20%コスト削減) / **128MB** / タイムアウト10秒
+- `cleanup-handler`: 週1回（日曜 2 時台、日本時間）、持ち主のない写真レコードと画像を削除（EventBridge Scheduler から起動）
+- Runtime: Node.js 24.x / ARM64 (Graviton2・20%コスト削減) / **128MB** / タイムアウト10秒（`cleanup-handler` は300秒）
   - 256MB は過剰スペック。DynamoDB CRUD + Presigned URL 発行は 128MB で動作。無料枠終了後にコストが 2 倍になるため最小から始める
   - ⚠️ 本番投入前に SAM CLI または Lambda コンソールの `--memory-size 128` でスモークテストを実施し OOM が出ないことを確認する。OOM は CloudWatch Logs の `Runtime.OutOfMemory` エラー、または Lambda Insights の `memory_utilization` で検知可能。実測で不足する場合は 256MB に戻す
 
@@ -461,8 +399,9 @@ resource "aws_s3_bucket_policy" "photos" {
 
 | ロール | 許可アクション | リソース |
 |--------|---------------|---------|
-| castles-handler | `dynamodb:GetItem`, `PutItem`, `DeleteItem`, `Query` | MyCastleAlbum テーブルのみ |
-| photos-handler | 上記 + `s3:PutObject`, `s3:DeleteObject` | `photos/*` プレフィックスのみ |
+| castles-handler | `dynamodb:GetItem`, `PutItem`, `DeleteItem`, `BatchWriteItem`, `Query` | MyCastleAlbum テーブルと索引のみ |
+| photos-handler | `dynamodb:GetItem`, `PutItem`, `DeleteItem`, `Query` + `s3:PutObject`, `s3:DeleteObject` | MyCastleAlbum テーブルと索引、写真バケットの `photos/*` のみ |
+| cleanup-handler | `dynamodb:Scan`, `BatchWriteItem` + `s3:ListBucket`, `s3:DeleteObject` | MyCastleAlbum テーブル、写真バケットの `photos/*` のみ |
 | CloudFront OAC | `s3:GetObject` | バケット全体（読み取りのみ） |
 
 各 Lambda に追加付与するのは `AWSLambdaBasicExecutionRole`（CloudWatch Logs）のみ。VPCアクセスは不要。
@@ -581,10 +520,9 @@ resource "aws_apigatewayv2_authorizer" "cognito" {
 > }
 > ```
 
-### 管理モード変更点
+### 管理モード
 
-- 現在: 「管理モードへ」ボタンで即切り替え（認証なし）
-- 変更後: 未認証時に `LoginModal` を表示 → ログイン成功で管理モードへ自動遷移
+- 「管理モードへ」ボタンを押すと、未認証なら `LoginModal` を表示し、ログインに成功すると管理モードへ移る
 - ログアウトボタンを管理モード中に表示
 
 ---
@@ -597,15 +535,16 @@ resource "aws_apigatewayv2_authorizer" "cognito" {
 |---------|------|
 | `src/infrastructure/aws/AwsCastleRepository.ts` | `CastleRepository` のAWS実装（fetch + JWT付与） |
 | `src/infrastructure/aws/AwsImageStorage.ts` | `ImageStorage` のAWS実装（Presigned URL使用） |
-| `src/infrastructure/aws/cognitoAuth.ts` | Cognito 認証ラッパー（signIn・signOut） |
+| `src/infrastructure/aws/cognitoAuth.ts` | Cognito User Pool への接続（保存先は sessionStorage） |
+| `src/infrastructure/backend/` | AWS とローカルの切り替え（`createBackend`） |
 | `src/presentation/components/LoginModal.tsx` | ログインフォームモーダル |
-| `src/presentation/hooks/useAuth.ts` | 認証状態管理カスタムフック |
+| `src/presentation/hooks/useAuth.ts` | ログイン・MFA・ログアウトと、認証状態の管理 |
 
 ### 変更ファイル
 
 | ファイル | 変更内容 |
 |---------|---------|
-| `src/App.tsx` | `useAuth` 統合・管理モードを認証に依存・repository切り替え |
+| `src/App.tsx` | `useAuth` 統合・管理モードを認証に依存・`createBackend` の利用 |
 | `src/presentation/components/PhotoGallery.tsx` | `imageStorage` を props 注入に変更（直接 `new` をやめる） |
 
 ### 環境変数切り替え
@@ -630,12 +569,7 @@ packages/frontend/.env.production
 
 値のプレースホルダーを保持するため `.env.production.example` をリポジトリに含め、実際の値は CI/CD の環境変数（GitHub Actions Secrets 等）から `${{ secrets.XXX }}` で注入する。
 
-`App.tsx` での切り替え:
-```typescript
-const repository = import.meta.env.VITE_USE_AWS === 'true'
-  ? new AwsCastleRepository(apiBaseUrl, getIdToken)
-  : new LocalStorageCastleRepository();
-```
+切り替えは [`src/infrastructure/backend/index.ts`](../packages/frontend/src/infrastructure/backend/index.ts) の `createBackend` で行う。`VITE_USE_AWS` が `true` なら `AwsBackend`（API には accessToken を付ける）、そうでなければ `LocalBackend` を使う。
 
 ---
 
@@ -661,7 +595,7 @@ const repository = import.meta.env.VITE_USE_AWS === 'true'
 |------|--------|------|
 | API Gateway **HTTP API** | REST API | $1/百万 vs $3.5/百万（71%安） |
 | Lambda **ARM64 128MB** | x86_64 256MB | ARM64で20%安価 + メモリ半減で追加50%削減 |
-| DynamoDB **PAY_PER_REQUEST**（tfstate ロックテーブル含む） | PROVISIONED | デフォルト PROVISIONED は月$0.56〜0.65 の固定費が発生するため必ず明示 |
+| DynamoDB **PAY_PER_REQUEST** | PROVISIONED | デフォルト PROVISIONED は月$0.56〜0.65 の固定費が発生するため必ず明示 |
 | **Cognito** | Auth0 / Firebase Auth | 50,000 MAUまで無料 |
 | **amazon-cognito-identity-js** | AWS Amplify | Amplify は 200KB+ と重い・このユースケースでは過剰 |
 
@@ -674,22 +608,23 @@ const repository = import.meta.env.VITE_USE_AWS === 'true'
 | ワークフロー | トリガー | AWS必要 | 目的 |
 |------------|---------|---------|------|
 | `ci.yml` | PR・全ブランチ push | 不要 | lint・typecheck・build |
-| `cd-infra.yml` | main push | 必要 | terraform plan/apply |
-| `cd-frontend.yml` | main push | 必要 | SPA ビルド → S3 sync → CF invalidation |
+| `cd-infra.yml` | main push（`packages/infra/**`） | 必要 | terraform plan/apply |
+| `cd-frontend.yml` | main push（`packages/frontend/**`、`packages/shared/**`） | 必要 | SPA ビルド → S3 sync → CF invalidation |
 
 認証方式: **OIDC（長期アクセスキー不使用）**
+
+CD は CI の結果を待たずに動く。`main` に入れる前に、CI が通っていることを確かめる。
 
 **ブランチ戦略:**
 
 ```
-develop ──→ PR ──→ main ──→ CD（apply / deploy）
-  ↑                   ↑
-  開発作業           CI が全ブランチで通過後にマージ
+作業ブランチ ──→ PR ──→ main ──→ CD（apply / deploy）
+                  ↑
+                  CI が通ってからマージ
 ```
 
-- 開発は `develop` ブランチで進める
 - `main` は常にデプロイ済み状態を保つ
-- OIDC ロールの `sub` 条件は `ref:refs/heads/main` のみ許可（develop からの直接 apply を防ぐ）
+- OIDC ロールの `sub` 条件は `ref:refs/heads/main` のみ許可（作業ブランチからの直接 apply を防ぐ）
 
 ---
 
@@ -713,32 +648,9 @@ develop ──→ PR ──→ main ──→ CD（apply / deploy）
 
 ---
 
-### 12-2: Terraform State バックエンド S3 移行
+### 12-2: Terraform State バックエンド
 
-Phase 8-0 で示した S3 バックエンドを Phase 12 のタイミングで構築・移行する。
-
-**移行手順:**
-```bash
-# 1. tfstate バケット・ロックテーブルを手動作成（または Terraform で別途管理）
-aws s3api create-bucket \
-  --bucket my-castle-album-tfstate \
-  --region ap-northeast-1 \
-  --create-bucket-configuration LocationConstraint=ap-northeast-1
-
-aws s3api put-bucket-versioning \
-  --bucket my-castle-album-tfstate \
-  --versioning-configuration Status=Enabled
-
-aws dynamodb create-table \
-  --table-name my-castle-album-tfstate-lock \
-  --attribute-definitions AttributeName=LockID,AttributeType=S \
-  --key-schema AttributeName=LockID,KeyType=HASH \
-  --billing-mode PAY_PER_REQUEST \
-  --region ap-northeast-1
-
-# 2. backend.tf に S3 バックエンド設定を追加（Phase 8-0 参照）
-# 3. terraform init -migrate-state（ローカル state → S3 へ自動移行）
-```
+ローカルから S3 への移行は済んでいる。今の構成は 8-0 を参照。
 
 ---
 
@@ -771,6 +683,7 @@ state の競合を防ぐため、同時には実行しない。
 |--------------|-----|
 | `AWS_TERRAFORM_ROLE_ARN` | `arn:aws:iam::{accountId}:role/github-actions-terraform` |
 | `AWS_DEPLOY_ROLE_ARN` | `arn:aws:iam::{accountId}:role/github-actions-deploy` |
+| `TF_VAR_ALERT_EMAIL` | 障害の通知先メールアドレス |
 
 ---
 
@@ -809,7 +722,7 @@ state の競合を防ぐため、同時には実行しない。
 | **HTTPS強制** | CloudFront `REDIRECT_TO_HTTPS` |
 | **Cognito設定** | セルフサインアップ無効・SRP認証・TOTP MFA Required・強力なパスワードポリシー |
 | **Presigned URL有効期限** | 5分（300秒） |
-| **画像タイプ検証** | Lambda で `ContentType: image/*` のみ許可（クライアント申告値の検証）。マジックバイト検証は個人サイトの脅威モデルでは許容範囲として未実装 |
+| **画像タイプ検証** | Lambda で JPEG・PNG・WebP・GIF の4種類だけ許可（クライアント申告値の検証）。マジックバイト検証は個人サイトの脅威モデルでは許容範囲として未実装 |
 | **オブジェクトキー** | ファイル名を使うため、推測できる。写真はすべて公開する前提なので許容する |
 | **DynamoDBインジェクション** | AWS SDK のパラメータバインディングを使用（文字列結合なし） |
 | **CI/CD認証** | GitHub Actions OIDC（長期アクセスキー不使用）・main ブランチのみ apply/deploy ロールを assume 可能・Terraform ロールはサービス限定ポリシー（AdministratorAccess 不使用） |
