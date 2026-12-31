@@ -53,7 +53,8 @@ async function listCastles(): Promise<APIGatewayProxyResultV2> {
   const { Items = [] } = await ddb.send(
     new QueryCommand({
       TableName: TABLE_NAME,
-      IndexName: "GSI1",
+      // thumbnailPhotoId を射影しているのは GSI2 だけ（GSI1 で読むと undefined になる）
+      IndexName: "GSI2",
       KeyConditionExpression: "GSI1PK = :pk",
       ExpressionAttributeValues: { ":pk": "ALL_CASTLES" },
     })
